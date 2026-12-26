@@ -20,9 +20,14 @@ on:
       test_review_minutes:
         description: "Chạy thử: được từ chối trước giờ đăng bao nhiêu phút"
         default: "10"
+      relay:
+        description: "Chạy nối tiếp cả ngày (mỗi lượt ~45 phút rồi tự gọi lượt sau tới 22:00), phòng khi lịch tự động của GitHub không chạy"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
+  actions: write   # only used to start the next relay run
 
 concurrency:
   group: telegram-bot
@@ -39,7 +44,7 @@ env:
 jobs:
   bot:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
 
@@ -111,6 +116,7 @@ jobs:
           TEST_SLOT: ${{ inputs.test_slot }}
           TEST_REVIEW_MINUTES: ${{ inputs.test_review_minutes }}
           TEST_WAIT_MINUTES: ${{ inputs.test_slot != '' && '40' || '0' }}
+          STAY_ALIVE_MINUTES: ${{ inputs.relay && '45' || '0' }}
         run: |
           python ci/write_config.py
           python ci/pipeline.py
@@ -126,3 +132,17 @@ jobs:
             video_creation/data/threads_done.json
             video_creation/data/threads_trends.json
           key: bot-state-${{ github.run_id }} 
+
+      - name: Gọi lượt kế tiếp (chế độ nối tiếp)
+        if: always() && inputs.relay && steps.check.outputs.run == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          H=$(date +%H)
+          if [ "$H" -lt 22 ]; then
+            curl -sS -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/${{ github.repository }}/actions/workflows/daily-bot.yml/dispatches" \
+              -d '{"ref":"${{ github.ref_name }}","inputs":{"relay":"true"}}' && echo "Đã gọi lượt kế tiếp"
+          else
+            echo "Hết ngày, dừng chuỗi nối tiếp"
+          fi

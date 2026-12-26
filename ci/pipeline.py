@@ -690,6 +690,12 @@ def main() -> None:
     while now_ts() < wait_until and any(v.get("status") == "pending" for v in state.get("queue", {}).values()):
         time.sleep(30)
         cmd_poll(cfg, state, tg)
+    # Relay mode: keep polling (and start the daily batch when due) for a while, then hand over to the next run.
+    alive_until = now_ts() + int(os.environ.get("STAY_ALIVE_MINUTES", "0") or 0) * 60
+    while now_ts() < alive_until:
+        time.sleep(60)
+        cmd_poll(cfg, state, tg)
+        cmd_daily(cfg, state, tg)
 
 
 if __name__ == "__main__":
