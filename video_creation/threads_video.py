@@ -1356,6 +1356,11 @@ def render_threads_video(
     youtube_safe: bool = False,
 ) -> Path:
     """Render the vertical 9:16 Threads Reel video with FFmpeg."""
+    # Record how many comment cards made it into the video (used by the CI quality gate).
+    try:
+        threads_obj["_used_comments"] = sum(1 for seg in segments if Path(seg[0]).stem.startswith("comment"))
+    except Exception:
+        pass
     ffmpeg_bin = shutil.which("ffmpeg")
     if not ffmpeg_bin:
         raise RuntimeError("ffmpeg not found in PATH.")

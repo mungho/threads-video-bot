@@ -370,8 +370,8 @@ def short_first(items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     def long(it: Dict[str, Any]) -> bool:
         return len(str(it.get("text") or it.get("title") or "")) > 450
 
-    def chatty(it: Dict[str, Any]) -> bool:  # enough replies to fill 45-75 s with comments
-        return int(it.get("replies") or 0) >= 25
+    def chatty(it: Dict[str, Any]) -> bool:  # enough replies to keep >= 10 good comments after filtering
+        return int(it.get("replies") or 0) >= 40
     good = [i for i in items if not long(i) and chatty(i)]
     return good + [i for i in items if i not in good and not long(i)] + [i for i in items if long(i)]
 
@@ -397,6 +397,11 @@ def render_and_send(item: Dict[str, Any], slot: str, cfg: Dict[str, Any], state:
     secs = video_seconds(Path(mp4))
     max_secs = float(cfg.get("max_video_seconds", 80))
     min_secs = float(cfg.get("min_video_seconds", 40))
+    used = int(threads_obj.get("_used_comments", -1))
+    min_cmts = int(cfg.get("min_comments_in_video", 10))
+    if 0 <= used < min_cmts:  # user, 26/12: fewer than 10 comments in a video is not acceptable
+        log(f"skip {url}: only {used} comments in video (< {min_cmts})")
+        return False
     if (secs > max_secs or 0 < secs < min_secs) and not item.get("_allow_long"):
         log(f"skip {url}: video {secs:.0f}s outside {min_secs:.0f}-{max_secs:.0f}s")
         state.setdefault("too_long", []).append({"url": url, "mp4": str(mp4), "secs": secs, "item": item})
