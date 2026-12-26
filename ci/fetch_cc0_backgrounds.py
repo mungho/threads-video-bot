@@ -18,10 +18,13 @@ from pathlib import Path
 API = "https://commons.wikimedia.org/w/api.php"
 UA = {"User-Agent": "threads-video-bot/1.0 (CC0 background video fetch; GitHub Actions)"}
 OUT = Path("assets/backgrounds/video")
-QUERIES = ["raindrops window", "rain window night", "clouds timelapse", "sea waves beach", "forest stream", "snow falling"]
+QUERIES = [q.strip() for q in os.environ.get("BG_QUERIES", "").split(",") if q.strip()] or [
+    "coffee pouring", "latte", "tea pouring", "cooking pan", "rain window", "city night lights",
+    "bokeh lights", "candle flame", "sea waves beach", "cherry blossom", "aquarium fish", "fireplace",
+    "clouds timelapse", "forest stream", "snow falling", "sunset timelapse"]
 # A clip's title must mention one of these and none of the BAD words (skips old newsreels, disasters, people).
-GOOD = re.compile(r"rain|drop|cloud|wave|sea|ocean|beach|forest|stream|river|snow|sunset|sky|leaves|lake", re.I)
-BAD = re.compile(r"\b1[89]\d\d\b|tornado|storm|flood|war|news|interview|speech|lecture|crash|fire|earhart|trailer", re.I)
+GOOD = re.compile(r"rain|drop|cloud|wave|sea|ocean|beach|forest|stream|river|snow|sunset|sky|leaves|lake|coffee|latte|tea|cook|pan|food|city|night|light|bokeh|candle|flame|blossom|flower|fish|aquarium|fire", re.I)
+BAD = re.compile(r"\b1[89]\d\d\b|tornado|storm|flood|war\b|news|interview|speech|lecture|crash|wildfire|forest fire|burning|earhart|trailer|protest|police|military", re.I)
 OK_LICENSE = re.compile(r"public domain|^pd\b|cc0", re.I)
 
 
@@ -61,7 +64,7 @@ def main() -> None:
             break
         data = api({
             "action": "query", "generator": "search", "gsrsearch": f"{query} filetype:video",
-            "gsrnamespace": 6, "gsrlimit": 20, "prop": "imageinfo", "iiprop": "url|extmetadata|mime|size",
+            "gsrnamespace": 6, "gsrlimit": 20, "prop": "imageinfo", "iiprop": "url|extmetadata|mime|size|dimensions",
         })
         pages = (data.get("query") or {}).get("pages") or []
         print(f"{query!r}: {len(pages)} results")
@@ -74,7 +77,9 @@ def main() -> None:
                 continue
             if not GOOD.search(title) or BAD.search(title):
                 continue
-            if dur and dur < 15:
+            if dur and dur < 8:
+                continue
+            if int(info.get("height") or 0) < 700:
                 continue
             seen.add(title)
             slug = re.sub(r"[^a-z0-9]+", "_", Path(title.split(":", 1)[-1]).stem.lower()).strip("_")[:50]
@@ -99,10 +104,13 @@ def main() -> None:
             out_dur = float(subprocess.run(
                 ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", str(dest)],
                 capture_output=True, text=True).stdout.strip() or 0)
-            if out_dur < 15:
+            if out_dur < 8:
                 print(f"  skip {title}: only {out_dur:.0f}s")
                 dest.unlink(missing_ok=True)
                 continue
+            prev_dir = Path("ci/preview"); prev_dir.mkdir(parents=True, exist_ok=True)
+            subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", str(min(5, out_dur / 2)), "-i", str(dest), "-frames:v", "1",
+                            "-vf", "scale=270:-1", str(prev_dir / f"{dest.stem}.jpg")], check=False)
             credits.append({"file": dest.name, "title": title, "license": lic,
                             "source": info.get("descriptionurl", ""), "duration_s": round(out_dur)})
             print(f"  ok {dest.name} ({out_dur:.0f}s, {lic})")
