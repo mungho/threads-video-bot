@@ -1,0 +1,33 @@
+name: Tải nhạc nền CC0 (chạy một lần)
+
+# Downloads a few CC0 (public domain) tracks from the FreePD archive and commits
+# them to assets/backgrounds/audio so the bot has music without YouTube.
+on:
+  workflow_dispatch:
+    inputs:
+      per_folder:
+        description: "Số bài mỗi thư mục (chill, romantic)"
+        default: "4"
+
+permissions:
+  contents: write
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+      - name: Tải và kiểm tra file
+        env:
+          PER_FOLDER: ${{ inputs.per_folder }}
+        run: python3 ci/fetch_cc0_music.py
+      - name: Lưu vào repo
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f assets/backgrounds/audio
+          git diff --cached --quiet && echo "Không có gì mới" && exit 0
+          git commit -m "Add CC0 background music from the FreePD archive"
+          git push
