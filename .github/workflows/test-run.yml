@@ -13,6 +13,10 @@ on:
       voice:
         description: "vi-VN-HoaiMyNeural (nữ) hoặc vi-VN-NamMinhNeural (nam)"
         default: "vi-VN-HoaiMyNeural"
+      send_telegram:
+        description: "Dựng giống bot hằng ngày và gửi video xem thử qua Telegram (không đăng)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -76,10 +80,18 @@ jobs:
           VOICE: ${{ inputs.voice }}
           PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
           PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: |
           URL="${INPUT_URL:-$POST_URL}"
           if [ -z "$URL" ]; then echo "Không tìm được bài nào (có thể Threads chặn IP của GitHub)."; exit 1; fi
-          python threads_maker.py "$URL" --tts edgetts --voice "$VOICE" --layout overlay --card-theme light --bg-audio assets/backgrounds/audio
+          if [ "${{ inputs.send_telegram }}" = "true" ]; then
+            python ci/write_config.py
+            POST_URL="$URL" TOPIC="${{ inputs.topic }}" python ci/preview_video.py
+            rm -f threads_auto.json
+          else
+            python threads_maker.py "$URL" --tts edgetts --voice "$VOICE" --layout overlay --card-theme light --bg-audio assets/backgrounds/audio
+          fi
           ls -la results/threads || true
 
       - name: Tải video về
@@ -90,5 +102,6 @@ jobs:
           path: |
             results/threads/*.mp4
             results/threads/*.jpg
+            results/preview/*.jpg
           if-no-files-found: warn
           retention-days: 7
