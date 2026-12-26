@@ -32,9 +32,17 @@ OK_LICENSE = re.compile(r"public domain|^pd\b|cc0", re.I)
 
 def api(params: dict) -> dict:
     params = {**params, "format": "json", "formatversion": "2"}
-    req = urllib.request.Request(API + "?" + urllib.parse.urlencode(params), headers=UA)
-    with urllib.request.urlopen(req, timeout=60) as resp:
-        return json.loads(resp.read().decode("utf-8"))
+    data: dict = {}
+    for attempt in range(5):
+        req = urllib.request.Request(API + "?" + urllib.parse.urlencode(params), headers=UA)
+        with urllib.request.urlopen(req, timeout=60) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        code = (data.get("error") or {}).get("code", "")
+        if "too-busy" not in code and code != "maxlag":
+            return data
+        print(f"  Commons search busy, retry in {30 * (attempt + 1)}s")
+        time.sleep(30 * (attempt + 1))
+    return data
 
 
 def duration(path: Path) -> float:

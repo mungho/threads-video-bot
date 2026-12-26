@@ -18,15 +18,26 @@ from pathlib import Path
 API = "https://commons.wikimedia.org/w/api.php"
 UA = {"User-Agent": "threads-video-bot/1.0 (CC0 background video fetch; GitHub Actions)"}
 OUT = Path("assets/backgrounds/video")
-QUERIES = ["rain window", "rain drops glass", "clouds timelapse", "ocean waves", "forest stream", "city night timelapse"]
+QUERIES = ["raindrops window", "rain window night", "clouds timelapse", "sea waves beach", "forest stream", "snow falling"]
+# A clip's title must mention one of these and none of the BAD words (skips old newsreels, disasters, people).
+GOOD = re.compile(r"rain|drop|cloud|wave|sea|ocean|beach|forest|stream|river|snow|sunset|sky|leaves|lake", re.I)
+BAD = re.compile(r"\b1[89]\d\d\b|tornado|storm|flood|war|news|interview|speech|lecture|crash|fire|earhart|trailer", re.I)
 OK_LICENSE = re.compile(r"public domain|^pd\b|cc0", re.I)
 
 
 def api(params: dict) -> dict:
     params = {**params, "format": "json", "formatversion": "2"}
-    req = urllib.request.Request(API + "?" + urllib.parse.urlencode(params), headers=UA)
-    with urllib.request.urlopen(req, timeout=60) as resp:
-        return json.loads(resp.read().decode("utf-8"))
+    data: dict = {}
+    for attempt in range(5):
+        req = urllib.request.Request(API + "?" + urllib.parse.urlencode(params), headers=UA)
+        with urllib.request.urlopen(req, timeout=60) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        code = (data.get("error") or {}).get("code", "")
+        if "too-busy" not in code and code != "maxlag":
+            return data
+        print(f"  Commons search busy, retry in {30 * (attempt + 1)}s")
+        time.sleep(30 * (attempt + 1))
+    return data
 
 
 def fetch(url: str, dest: Path) -> None:
@@ -61,12 +72,16 @@ def main() -> None:
             dur = float(info.get("duration") or 0)
             if title in seen or not OK_LICENSE.search(lic) or int(info.get("size") or 0) > 150_000_000:
                 continue
+            if not GOOD.search(title) or BAD.search(title):
+                continue
             if dur and dur < 15:
                 continue
             seen.add(title)
             slug = re.sub(r"[^a-z0-9]+", "_", Path(title.split(":", 1)[-1]).stem.lower()).strip("_")[:50]
             raw = OUT / f"_raw_{slug}{Path(info['url']).suffix}"
             dest = OUT / f"cc0_{slug}.mp4"
+            if dest.exists():
+                continue
             try:
                 time.sleep(4)
                 fetch(info["url"], raw)
@@ -93,8 +108,13 @@ def main() -> None:
             print(f"  ok {dest.name} ({out_dur:.0f}s, {lic})")
             if len(credits) >= want:
                 break
-    if not credits:
+    if not credits and not (OUT / "credits.json").is_file():
         raise SystemExit("No background clips downloaded")
+    store = OUT / "credits.json"
+    prev = json.loads(store.read_text(encoding="utf-8")) if store.is_file() else []
+    new_files = {c["file"] for c in credits}
+    credits = [c for c in prev if c["file"] not in new_files and (OUT / c["file"]).is_file()] + credits
+    store.write_text(json.dumps(credits, ensure_ascii=False, indent=2), encoding="utf-8")
     lines = ["# Video nền miễn phí bản quyền", "",
              "Tải từ Wikimedia Commons, chỉ giữ file Public domain hoặc CC0. Đã cắt dọc 1080x1920, bỏ tiếng, tối đa 60 giây.",
              "", "| File | Nguồn | Giấy phép | Thời lượng |", "|---|---|---|---|"]
