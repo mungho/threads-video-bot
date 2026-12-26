@@ -22,10 +22,10 @@ UA = {"User-Agent": "threads-video-bot/1.0 (CC0 background music fetch; GitHub A
 OUT = Path("assets/backgrounds/audio")
 # search query -> filename prefix the bot's music agent recognises
 QUERIES = {
-    "Chopin Nocturne filetype:audio": "piano_sad",
-    "Satie Gymnopedie filetype:audio": "piano_sad",
-    "Debussy Clair de lune filetype:audio": "lofi",
-    "Schumann Traumerei filetype:audio": "lofi",
+    "Chopin Nocturne": "piano_sad",
+    "Satie Gymnopedie": "piano_sad",
+    "Debussy Clair de lune": "lofi",
+    "Schumann Traumerei": "lofi",
 }
 OK_LICENSE = re.compile(r"public domain|^pd\b|cc0", re.I)
 
@@ -55,7 +55,7 @@ def main() -> None:
     for query, prefix in QUERIES.items():
         data = api({
             "action": "query", "generator": "search", "gsrsearch": query, "gsrnamespace": 6,
-            "gsrlimit": 15, "prop": "imageinfo", "iiprop": "url|extmetadata|mime",
+            "gsrlimit": 30, "prop": "imageinfo", "iiprop": "url|extmetadata|mime",
         })
         pages = (data.get("query") or {}).get("pages") or []
         print(f"{query!r}: {len(pages)} results")
