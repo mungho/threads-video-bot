@@ -63,7 +63,7 @@ def main() -> None:
     used = int(obj.get("_used_comments", -1))
     print(f"PREVIEW post: {str(obj.get('thread_title') or '')[:300]!r}")
     for n, c in enumerate((obj.get("comments") or [])[:max(used, 0)], 1):
-        print(f"PREVIEW comment {n}: {str(c.get('text') or '')[:200]!r}")
+        print(f"PREVIEW comment {n}: {str(c.get('comment_body') or c.get('text') or '')[:200]!r}")
     g = gaps(mp4)
     print(f"PREVIEW pauses: {len(g)}, mean {sum(g) / len(g) if g else 0:.2f}s, max {max(g) if g else 0:.2f}s")
     shots = Path("results/preview"); shots.mkdir(parents=True, exist_ok=True)
