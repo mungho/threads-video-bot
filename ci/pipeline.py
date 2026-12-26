@@ -294,14 +294,27 @@ class Buffer:
         return self._org
 
     def channels(self) -> List[Dict[str, Any]]:
+        """Channels across every organization the key can see (each tagged with its org id)."""
         if self._channels is None:
+            orgs = [{"id": os.environ["BUFFER_ORG_ID"]}] if os.environ.get("BUFFER_ORG_ID", "").strip() else \
+                self.gql("query { account { organizations { id } } }")["account"]["organizations"]
             q = "query($o: OrganizationId!) { channels(input: {organizationId: $o}) { id service name } }"
-            self._channels = self.gql(q, {"o": self.org()})["channels"]
+            self._channels = []
+            for o in orgs:
+                for c in self.gql(q, {"o": o["id"]})["channels"]:
+                    self._channels.append({**c, "org": o["id"]})
         return self._channels
 
-    def upload(self, path: Path) -> str:
+    def org_for(self, channel_id: str) -> str:
+        for c in self.channels():
+            if c["id"] == channel_id:
+                return c["org"]
+        return self.org()
+
+    def upload(self, path: Path, org: Optional[str] = None) -> str:
+        org = org or self.org()
         meta = ",".join(f"{k} {base64.b64encode(v.encode()).decode()}" for k, v in
-                        {"filename": path.name, "organizationId": self.org()}.items())
+                        {"filename": path.name, "organizationId": org}.items())
         data = path.read_bytes()
         r = requests.post(self.UPLOAD, data=data, timeout=300, headers={
             **self.h, "Tus-Resumable": "1.0.0", "Content-Type": "application/offset+octet-stream",
@@ -314,7 +327,7 @@ class Buffer:
             wait = min(wait * 2, 60)
             q = ("query($o: OrganizationId!, $ids: [AssetId!]!) { assets(input: {organizationId: $o, ids: $ids}) "
                  "{ edges { node { id status } } } }")
-            edges = self.gql(q, {"o": self.org(), "ids": [asset["id"]]})["assets"]["edges"]
+            edges = self.gql(q, {"o": org, "ids": [asset["id"]]})["assets"]["edges"]
             asset["status"] = edges[0]["node"]["status"] if edges else "failed"
         if asset.get("status") != "ready":
             raise RuntimeError(f"Buffer upload status {asset.get('status')}")
@@ -358,7 +371,8 @@ def publish_buffer(entry: Dict[str, Any], mp4: Path, platforms: List[str]) -> Li
         return ["chưa khai báo kênh nào trong bot_config.json (channels) nên chưa đăng"]
     buf = Buffer(key)
     try:
-        asset = buf.upload(mp4)
+        first = str(chans.get(platforms[0]) or "")
+        asset = buf.upload(mp4, buf.org_for(first))
     except Exception as exc:
         return [f"❌ tải video lên Buffer lỗi: {str(exc)[:200]}"]
     for p in platforms:
