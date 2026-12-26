@@ -425,10 +425,12 @@ def publish(key: str, entry: Dict[str, Any], cfg: Dict[str, Any], tg: TelegramBo
         mp4 = get_mp4(entry, tg)
         if not mp4:
             results = ["không lấy lại được file video"]
-        elif cfg.get("publisher") == "native":
-            results = publish_native(entry, mp4, platforms)
-        else:
-            results = publish_buffer(entry, mp4, platforms)
+        pub = cfg.get("publisher") or "buffer"
+        how = {p: (pub.get(p, "buffer") if isinstance(pub, dict) else pub) for p in platforms}
+        via_buffer = [p for p in platforms if how[p] == "buffer"]
+        via_native = [p for p in platforms if how[p] == "native"]
+        results = (publish_buffer(entry, mp4, via_buffer) if via_buffer else []) + \
+                  (publish_native(entry, mp4, via_native) if via_native else [])
     entry["status"] = "scheduled"
     entry["publish_result"] = results
     title = (entry.get("kit") or {}).get("youtube_title") or key

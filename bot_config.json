@@ -15,18 +15,20 @@
   ],
   "review_minutes": 30,
   "platforms": [
-    "tiktok",
-    "youtube",
-    "facebook"
+    "tiktok"
   ],
-  "publisher": "buffer",
+  "publisher": {
+    "tiktok": "buffer",
+    "youtube": "native",
+    "facebook": "native"
+  },
   "candidates_per_topic": 5,
   "max_replacements_per_day": 3,
   "unsafe_words": [],
   "channels": {
-    "tiktok": "",
+    "tiktok": "6b2f6be301be4a856c03b35f",
     "youtube": "",
     "facebook": ""
   },
-  "_channels_note": "Chỉ đăng lên kênh 'Đời có nhau'. Điền đúng tên hoặc ID kênh trong Buffer cho từng nền tảng; để trống là không đăng nền tảng đó."
+  "_channels_note": "Chỉ đăng lên kênh 'Đời thường có nhau'. TikTok đi qua Buffer (channel id ở trên). YouTube/Facebook đăng thẳng bằng secrets YOUTUBE_* / FB_*; thêm vào platforms khi đã có secret."
 }
