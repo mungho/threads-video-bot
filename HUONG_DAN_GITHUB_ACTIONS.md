@@ -1,27 +1,43 @@
-# Chạy bot hằng ngày miễn phí bằng GitHub Actions
+# Bot tự làm video hằng ngày trên GitHub Actions (miễn phí)
 
-Repo này là bản sao của [dangkhaiIT/ThreadsVideoMakerBot](https://github.com/dangkhaiIT/ThreadsVideoMakerBot) (nhánh `feat/deploy-ready`), thêm phần chạy tự động trên GitHub Actions. Repo công khai nên GitHub cho chạy miễn phí, không giới hạn phút.
+Repo này là bản sao của [dangkhaiIT/ThreadsVideoMakerBot](https://github.com/dangkhaiIT/ThreadsVideoMakerBot) (nhánh `feat/deploy-ready`), thêm phần chạy tự động. Repo công khai nên GitHub cho chạy miễn phí, không giới hạn phút.
 
-## Lịch chạy (giờ Việt Nam)
-- **19:00**: bot quét Threads theo chủ đề và gửi danh sách bài qua Telegram, mỗi bài có nút **🎬 Tạo Video & Gửi về đây**.
-- **19:30 → 23:00, mỗi 30 phút**: kiểm tra xem bạn đã bấm chưa. Có thì dựng video và gửi file `.mp4` về Telegram. Lượt không có việc gì chỉ chạy vài giây.
-- Bấm ngoài khung giờ này thì lượt kiểm tra tiếp theo sẽ dựng (Telegram giữ lượt bấm 24 giờ). GitHub có thể chạy trễ giờ hẹn vài phút đến vài chục phút.
+## Mỗi ngày bot làm gì (giờ Việt Nam)
+1. **07:00**: quét Threads theo các chủ đề trong `bot_config.json`, bỏ bài dính chính trị, chống đối, vi phạm pháp luật, rồi chọn các bài có điểm viral cao nhất (ưu tiên mỗi chủ đề một bài).
+2. Dựng 1 video cho mỗi khung giờ đăng (mặc định **11:30, 17:30, 20:30**) và gửi từng video qua Telegram, kèm nút **✅ Duyệt** / **❌ Từ chối, làm bài khác**.
+3. Bấm **❌** trước giờ đăng 30 phút: bot bỏ video đó, dựng bài khác cho cùng khung giờ và gửi lại để bạn xem.
+4. Bấm **✅** hoặc không bấm gì đến 30 phút trước giờ đăng: bot lên lịch đăng đúng giờ lên TikTok, YouTube Shorts, Facebook Reels qua Buffer.
 
-## Cài đặt một lần
-1. Vào **Settings → Secrets and variables → Actions → New repository secret**, thêm:
-   - `TELEGRAM_BOT_TOKEN`: token bot lấy từ @BotFather.
-   - `TELEGRAM_CHAT_ID`: chat ID của bạn (nhắn cho @userinfobot để biết). Chỉ chat ID này dùng được bot.
-   - Không bắt buộc: `GEMINI_API_KEY` (AI sửa chính tả), `PEXELS_API_KEY` (video nền dự phòng nếu YouTube chặn).
-2. Không bắt buộc, ở tab **Variables**: `BOT_TOPIC` (all, tam_su, tinh_yeu, cong_so, tai_chinh, gen_z, goc_nhin), `BOT_SCHEDULE_TIME` (mặc định 19:00), `BOT_LIST_LIMIT` (số bài trong danh sách, mặc định 6), `BOT_VOICE` (vi-VN-HoaiMyNeural hoặc vi-VN-NamMinhNeural), `BOT_THEME` (light/dark), `BOT_BG_PRESET`, `BOT_MUSIC`.
-   Nếu đổi `BOT_SCHEDULE_TIME` thì sửa cả dòng `cron` trong `.github/workflows/daily-bot.yml` (giờ UTC = giờ VN − 7).
-3. Mở bot trên Telegram và nhắn `/start` một lần.
+Bot kiểm tra mỗi 15 phút. Lượt không có việc gì chỉ chạy vài giây.
+
+## Đổi chủ đề, giờ đăng
+Sửa `bot_config.json` (hoặc nhắn Claude sửa giúp):
+- `topics`: danh sách chủ đề: `tinh_yeu`, `cong_so`, `gen_z`, `tam_su`, `goc_nhin`, `tai_chinh`, `all`.
+- `extra_keywords`: thêm từ khoá tuỳ ý, ví dụ `["crush", "người yêu cũ"]`.
+- `publish_slots`: giờ đăng, mỗi giờ một video. `daily_time`: giờ gửi video để duyệt.
+- `review_minutes`: phải từ chối trước giờ đăng bao nhiêu phút (mặc định 30).
+- `platforms`: nơi đăng, ví dụ `["tiktok", "youtube", "facebook"]`. Để trống `[]` thì bot chỉ gửi Telegram, không đăng.
+- `unsafe_words`: thêm từ cần tránh, ngoài danh sách có sẵn trong `ci/pipeline.py`.
+
+## Secrets cần thêm (Settings → Secrets and variables → Actions)
+| Secret | Bắt buộc | Lấy ở đâu |
+|---|---|---|
+| `TELEGRAM_BOT_TOKEN` | Có | @BotFather → /newbot |
+| `TELEGRAM_CHAT_ID` | Có | Nhắn @userinfobot, lấy số Id |
+| `BUFFER_API_KEY` | Để tự đăng | publish.buffer.com/settings/api → tạo API key |
+| `PEXELS_API_KEY` | Không | pexels.com/api, thêm nhiều video nền miễn phí |
+| `GEMINI_API_KEY` | Không | AI sửa chính tả trước khi đọc giọng |
+
+Trên Buffer, nối sẵn các kênh TikTok, YouTube, Facebook Page cần đăng (gói miễn phí: tối đa 3 kênh, 10 bài lên lịch mỗi kênh).
 
 ## Chạy thử
-- **Actions → Chạy thử (quét Threads + dựng 1 video) → Run workflow**: không cần secret, video nằm trong mục *Artifacts* của lượt chạy.
-- **Actions → Bot hằng ngày (Telegram) → Run workflow**: chạy bot ngay 4 phút (gửi danh sách nếu hôm nay chưa gửi, và dựng bài bạn vừa bấm).
+- **Actions → Bot hằng ngày → Run workflow**, tick "Làm lô video hôm nay ngay".
+- **Actions → Chạy thử (quét Threads + dựng 1 video)**: không cần secret, video nằm ở mục Artifacts.
+
+## Nhạc và video nền
+YouTube chặn máy chủ GitHub, nên bot dùng nhạc và video nền **Public domain / CC0** từ Wikimedia Commons, lưu trong `assets/backgrounds/` (nguồn và giấy phép ở `CREDITS.md` mỗi thư mục). Chạy **Actions → Tải nhạc và video nền** để lấy thêm.
 
 ## Bảo mật
-- Token chỉ nằm trong Secrets. GitHub tự che giá trị secret trong nhật ký.
-- Trạng thái bot (bài đã làm, lượt bấm) lưu trong Actions cache, không đẩy lên repo.
-- Bot chỉ trả lời chat ID của bạn (`telegram_public_mode` tắt).
-- Không cần cookie Threads, không tự đăng lên TikTok/YouTube/Facebook.
+- Token chỉ nằm trong Secrets, GitHub tự che trong nhật ký. File cấu hình chứa token bị xoá ngay sau mỗi lượt chạy.
+- Trạng thái bot nằm trong Actions cache, không đẩy lên repo, không chứa token.
+- Bot chỉ nghe nút bấm từ chat ID của bạn.
