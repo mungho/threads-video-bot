@@ -11,6 +11,9 @@ on:
       bg_clips:
         description: "Số video nền"
         default: "4"
+      bg_queries:
+        description: "Từ khoá tìm video nền, cách nhau dấu phẩy (để trống = mặc định)"
+        default: ""
 
 permissions:
   contents: write
@@ -32,6 +35,7 @@ jobs:
         continue-on-error: true
         env:
           BG_CLIPS: ${{ inputs.bg_clips }}
+          BG_QUERIES: ${{ inputs.bg_queries }}
         run: python3 ci/fetch_cc0_backgrounds.py
       - name: Lưu vào repo
         run: |

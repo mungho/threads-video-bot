@@ -19,12 +19,12 @@ API = "https://commons.wikimedia.org/w/api.php"
 UA = {"User-Agent": "threads-video-bot/1.0 (CC0 background video fetch; GitHub Actions)"}
 OUT = Path("assets/backgrounds/video")
 QUERIES = [q.strip() for q in os.environ.get("BG_QUERIES", "").split(",") if q.strip()] or [
-    "coffee pouring", "latte", "tea pouring", "cooking pan", "rain window", "city night lights",
-    "bokeh lights", "candle flame", "sea waves beach", "cherry blossom", "aquarium fish", "fireplace",
-    "clouds timelapse", "forest stream", "snow falling", "sunset timelapse"]
+    "street walking daytime", "city street sunny", "park walking", "flower field", "cherry blossom",
+    "sea waves beach", "tropical beach", "waterfall", "forest sunlight", "meadow", "clouds blue sky timelapse",
+    "river boat", "market street", "rice field", "garden flowers", "lake mountains"]
 # A clip's title must mention one of these and none of the BAD words (skips old newsreels, disasters, people).
-GOOD = re.compile(r"rain|drop|cloud|wave|sea|ocean|beach|forest|stream|river|snow|sunset|sky|leaves|lake|coffee|latte|tea|cook|pan|food|city|night|light|bokeh|candle|flame|blossom|flower|fish|aquarium|fire", re.I)
-BAD = re.compile(r"\b1[89]\d\d\b|tornado|storm|flood|war\b|news|interview|speech|lecture|crash|wildfire|forest fire|burning|earhart|trailer|protest|police|military", re.I)
+GOOD = re.compile(r"rain|drop|cloud|wave|sea|ocean|beach|forest|stream|river|snow|sunset|sky|leaves|lake|coffee|latte|tea|cook|pan|food|city|street|walk|park|market|blossom|flower|field|meadow|garden|waterfall|tropical|mountain|boat|rice|sun", re.I)
+BAD = re.compile(r"\b1[89]\d\d\b|tornado|storm|flood|war\b|news|interview|speech|lecture|crash|wildfire|forest fire|burning|earhart|trailer|protest|police|military|night|dark|rain|storm|fog|smoke|accident|traffic jam", re.I)
 OK_LICENSE = re.compile(r"public domain|^pd\b|cc0", re.I)
 
 
