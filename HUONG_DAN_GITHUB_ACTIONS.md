@@ -16,7 +16,7 @@ Sửa `bot_config.json` (hoặc nhắn Claude sửa giúp):
 - `extra_keywords`: thêm từ khoá tuỳ ý, ví dụ `["crush", "người yêu cũ"]`.
 - `publish_slots`: giờ đăng, mỗi giờ một video. `daily_time`: giờ gửi video để duyệt.
 - `review_minutes`: phải từ chối trước giờ đăng bao nhiêu phút (mặc định 30).
-- `platforms`: nơi đăng, ví dụ `["tiktok", "youtube", "facebook"]`. Để trống `[]` thì bot chỉ gửi Telegram, không đăng.
+- `platforms`: nền tảng muốn đăng. `channels`: tên hoặc ID kênh Buffer cho từng nền tảng (kênh "Đời có nhau"). Nền tảng nào để trống tên kênh thì bot không đăng lên đó, chỉ gửi Telegram.
 - `unsafe_words`: thêm từ cần tránh, ngoài danh sách có sẵn trong `ci/pipeline.py`.
 
 ## Secrets cần thêm (Settings → Secrets and variables → Actions)

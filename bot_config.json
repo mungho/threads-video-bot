@@ -1,12 +1,32 @@
 {
-  "topics": ["tinh_yeu", "cong_so", "gen_z", "tam_su", "goc_nhin"],
+  "topics": [
+    "tinh_yeu",
+    "cong_so",
+    "gen_z",
+    "tam_su",
+    "goc_nhin"
+  ],
   "extra_keywords": [],
   "daily_time": "07:00",
-  "publish_slots": ["11:30", "17:30", "20:30"],
+  "publish_slots": [
+    "11:30",
+    "17:30",
+    "20:30"
+  ],
   "review_minutes": 30,
-  "platforms": [],
+  "platforms": [
+    "tiktok",
+    "youtube",
+    "facebook"
+  ],
   "publisher": "buffer",
   "candidates_per_topic": 5,
   "max_replacements_per_day": 3,
-  "unsafe_words": []
+  "unsafe_words": [],
+  "channels": {
+    "tiktok": "",
+    "youtube": "",
+    "facebook": ""
+  },
+  "_channels_note": "Chỉ đăng lên kênh 'Đời có nhau'. Điền đúng tên hoặc ID kênh trong Buffer cho từng nền tảng; để trống là không đăng nền tảng đó."
 }

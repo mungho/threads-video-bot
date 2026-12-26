@@ -77,6 +77,7 @@ def bot_config() -> Dict[str, Any]:
     cfg.setdefault("publish_slots", ["11:30", "17:30", "20:30"])
     cfg.setdefault("review_minutes", 30)
     cfg.setdefault("platforms", [])
+    cfg.setdefault("channels", {})
     cfg.setdefault("publisher", "buffer")
     cfg.setdefault("candidates_per_topic", 5)
     cfg.setdefault("max_replacements_per_day", 3)
@@ -319,10 +320,16 @@ class Buffer:
             raise RuntimeError(f"Buffer upload status {asset.get('status')}")
         return asset["id"]
 
-    def post(self, service: str, asset_id: str, text: str, due: int, meta: Dict[str, Any]) -> str:
-        chans = [c for c in self.channels() if str(c.get("service", "")).lower() == service]
+    def post(self, service: str, asset_id: str, text: str, due: int, meta: Dict[str, Any],
+             allowed: Optional[str] = None) -> str:
+        # Only ever post to the channel named/ID'd in bot_config.json ("channels"); never guess.
+        want = str(allowed or "").strip().lower()
+        if not want:
+            raise RuntimeError(f"chưa khai báo kênh {service} trong bot_config.json (channels.{service})")
+        chans = [c for c in self.channels() if str(c.get("service", "")).lower() == service
+                 and want in (str(c.get("id", "")).lower(), str(c.get("name", "")).strip().lower())]
         if not chans:
-            raise RuntimeError(f"chưa nối kênh {service} trong Buffer")
+            raise RuntimeError(f"không thấy kênh {service} '{allowed}' trong Buffer")
         q = ("mutation($i: CreatePostInput!) { createPost(input: $i) { ... on PostActionSuccess { post { id } } "
              "... on MutationError { message } } }")
         due = max(due, now_ts() + 120)
@@ -345,6 +352,10 @@ def publish_buffer(entry: Dict[str, Any], mp4: Path, platforms: List[str]) -> Li
     if not key:
         return ["thiếu secret BUFFER_API_KEY"]
     kit, due, out = entry.get("kit") or {}, int(entry["publish_at"]), []
+    chans = bot_config().get("channels") or {}
+    platforms = [p for p in platforms if str(chans.get(p) or "").strip()]
+    if not platforms:
+        return ["chưa khai báo kênh nào trong bot_config.json (channels) nên chưa đăng"]
     buf = Buffer(key)
     try:
         asset = buf.upload(mp4)
@@ -355,12 +366,12 @@ def publish_buffer(entry: Dict[str, Any], mp4: Path, platforms: List[str]) -> Li
             if p == "youtube":
                 where = buf.post("youtube", asset, kit.get("youtube_description") or "", due, {"youtube": {
                     "title": (kit.get("youtube_title") or mp4.stem)[:100], "categoryId": "22",
-                    "madeForKids": False, "type": "short"}})
+                    "madeForKids": False, "type": "short"}}, chans.get(p))
             elif p == "tiktok":
-                where = buf.post("tiktok", asset, kit.get("tiktok_caption") or "", due, {})
+                where = buf.post("tiktok", asset, kit.get("tiktok_caption") or "", due, {}, chans.get(p))
             elif p == "facebook":
                 where = buf.post("facebook", asset, kit.get("facebook_caption") or "", due,
-                                 {"facebook": {"type": "reel"}})
+                                 {"facebook": {"type": "reel"}}, chans.get(p))
             else:
                 raise RuntimeError("chưa hỗ trợ")
             out.append(f"✅ {where}")
@@ -501,7 +512,7 @@ def cmd_channels() -> None:
     if not key:
         raise SystemExit("BUFFER_API_KEY secret is missing")
     for c in Buffer(key).channels():
-        print(f"{c.get('service')}: {c.get('name')}")
+        print(f"{c.get('service')}: {c.get('name')} (id {c.get('id')})")
 
 
 def main() -> None:
