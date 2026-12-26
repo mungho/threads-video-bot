@@ -7,7 +7,7 @@ on:
     inputs:
       per_folder:
         description: "Số bài mỗi nhóm tìm kiếm"
-        default: "3"
+        default: "2"
 
 permissions:
   contents: write

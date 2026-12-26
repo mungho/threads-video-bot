@@ -11,6 +11,8 @@ import json
 import os
 import re
 import subprocess
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -20,9 +22,10 @@ UA = {"User-Agent": "threads-video-bot/1.0 (CC0 background music fetch; GitHub A
 OUT = Path("assets/backgrounds/audio")
 # search query -> filename prefix the bot's music agent recognises
 QUERIES = {
-    'Musopen piano nocturne filetype:audio': "piano_sad",
-    'Musopen gymnopedie OR "clair de lune" OR prelude piano filetype:audio': "piano_sad",
-    'Musopen calm OR andante OR adagio filetype:audio': "lofi",
+    "Chopin Nocturne filetype:audio": "piano_sad",
+    "Satie Gymnopedie filetype:audio": "piano_sad",
+    "Debussy Clair de lune filetype:audio": "lofi",
+    "Schumann Traumerei filetype:audio": "lofi",
 }
 OK_LICENSE = re.compile(r"public domain|^pd\b|cc0", re.I)
 
@@ -46,13 +49,13 @@ def duration(path: Path) -> float:
 
 
 def main() -> None:
-    per_query = int(os.environ.get("PER_FOLDER", "3"))
+    per_query = int(os.environ.get("PER_FOLDER", "2"))
     OUT.mkdir(parents=True, exist_ok=True)
     credits, seen = [], set()
     for query, prefix in QUERIES.items():
         data = api({
             "action": "query", "generator": "search", "gsrsearch": query, "gsrnamespace": 6,
-            "gsrlimit": 25, "prop": "imageinfo", "iiprop": "url|extmetadata|mime",
+            "gsrlimit": 15, "prop": "imageinfo", "iiprop": "url|extmetadata|mime",
         })
         pages = (data.get("query") or {}).get("pages") or []
         print(f"{query!r}: {len(pages)} results")
@@ -71,9 +74,19 @@ def main() -> None:
             src = OUT / f"_tmp_{slug}{Path(info['url']).suffix}"
             dest = OUT / f"{prefix}_commons_{slug}.mp3"
             try:
-                req = urllib.request.Request(info["url"], headers=UA)
-                with urllib.request.urlopen(req, timeout=120) as resp:
-                    src.write_bytes(resp.read())
+                time.sleep(4)  # be polite to Wikimedia
+                for attempt in range(3):
+                    try:
+                        req = urllib.request.Request(info["url"], headers=UA)
+                        with urllib.request.urlopen(req, timeout=120) as resp:
+                            src.write_bytes(resp.read())
+                        break
+                    except urllib.error.HTTPError as exc:
+                        if exc.code != 429 or attempt == 2:
+                            raise
+                        wait = int(exc.headers.get("Retry-After") or 30)
+                        print(f"  rate limited, waiting {wait}s")
+                        time.sleep(min(wait, 120))
                 subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(src), "-vn", "-ac", "2",
                                 "-b:a", "160k", str(dest)], check=True)
             except Exception as exc:
