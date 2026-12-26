@@ -1,14 +1,13 @@
 name: Bot hằng ngày (tự làm video, gửi Telegram, tự đăng)
 
 # Theo bot_config.json:
-# - Tới daily_time (mặc định 17:00 giờ VN): research chủ đề, chọn videos_per_day bài hay nhất,
-#   dựng video và gửi từng video qua Telegram kèm nút ✅ Đăng ngay / ❌ Từ chối.
-# - Sau đó cứ 30 phút kiểm tra: ❌ thì làm bài khác thay, ✅ thì đăng ngay,
-#   không bấm gì sau wait_hours giờ thì tự đăng lên các nền tảng trong "platforms".
+# - Tới daily_time (07:00 giờ VN): research các chủ đề, chọn bài hay nhất cho mỗi khung giờ
+#   trong publish_slots, dựng video (ưu tiên 45-75 giây) và gửi qua Telegram kèm nút ✅ / ❌.
+# - ❌ trước giờ đăng review_minutes phút thì bot làm bài khác thay; không bấm gì thì tới giờ tự đăng.
 # Lượt không có việc gì dừng sau vài giây.
 on:
   schedule:
-    - cron: "*/15 0-14 * * *"   # 07:00 tới 21:45 giờ VN (UTC+7), mỗi 15 phút
+    - cron: "7,22,37,52 23,0-14 * * *"   # 06:07 tới 21:52 giờ VN (UTC+7), mỗi 15 phút, tránh phút :00 hay bị trễ
   workflow_dispatch:
     inputs:
       force_daily:

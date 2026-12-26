@@ -30,5 +30,33 @@
     "youtube": "",
     "facebook": ""
   },
-  "_channels_note": "Chỉ đăng lên kênh 'Đời thường có nhau'. TikTok đi qua Buffer (channel id ở trên). YouTube/Facebook đăng thẳng bằng secrets YOUTUBE_* / FB_*; thêm vào platforms khi đã có secret."
+  "_channels_note": "Chỉ đăng lên kênh 'Đời thường có nhau'. TikTok đi qua Buffer (channel id ở trên). YouTube/Facebook đăng thẳng bằng secrets YOUTUBE_* / FB_*; thêm vào platforms khi đã có secret.",
+  "max_video_seconds": 80,
+  "hashtags": {
+    "tinh_yeu": [
+      "#tinhyeu",
+      "#genztapyeu",
+      "#chuyentinhyeu"
+    ],
+    "cong_so": [
+      "#congso",
+      "#dilam",
+      "#tinhyeucongso"
+    ],
+    "gen_z": [
+      "#genz",
+      "#genztapyeu",
+      "#doisonggenz"
+    ],
+    "tam_su": [
+      "#tamsu",
+      "#chualanh",
+      "#genztapyeu"
+    ],
+    "goc_nhin": [
+      "#doithuong",
+      "#genztapyeu",
+      "#cuocsong"
+    ]
+  }
 }

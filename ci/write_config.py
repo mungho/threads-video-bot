@@ -28,7 +28,9 @@ def main() -> None:
         # YouTube blocks GitHub runners: use the repo's own royalty-free tracks.
         "bg_audio": env("BOT_BG_AUDIO", "assets/backgrounds/audio"),
         "bg_volume": 0.25,
-        "max_comments": 6,
+        "max_comments": int(env("BOT_MAX_COMMENTS", "4")),
+        # Channel videos are 40-60 s; keep new ones around 45-75 s.
+        "max_duration": float(env("BOT_MAX_DURATION", "65")),
         "vietnamese_only": True,
         "min_likes": 80,
         "min_replies": 10,

@@ -22,8 +22,10 @@ import json
 import os
 import re
 import sys
+import subprocess
 import time
 import traceback
+import unicodedata
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -175,9 +177,89 @@ def research(cfg: Dict[str, Any]) -> List[Dict[str, Any]]:
     for it in items:
         (rest if it["_topic"] in seen else first).append(it)
         seen.add(it["_topic"])
-    ordered = first + rest
+    ordered = short_first(first) + short_first(rest)
     log(f"research total: {len(ordered)} safe candidates")
     return ordered
+
+
+# ---------------------------------------------------------------- captions
+DEFAULT_HASHTAGS = {
+    "tinh_yeu": ["#tinhyeu", "#genztapyeu", "#chuyentinhyeu"],
+    "cong_so": ["#congso", "#dilam", "#tinhyeucongso"],
+    "gen_z": ["#genz", "#genztapyeu", "#doisonggenz"],
+    "tam_su": ["#tamsu", "#chualanh", "#genztapyeu"],
+    "goc_nhin": ["#doithuong", "#genztapyeu", "#cuocsong"],
+}
+KEYWORD_HASHTAGS = [
+    (("chia tay", "người cũ", "ny cũ"), "#sauchiatay"),
+    (("vợ chồng", "hôn nhân", "cưới", "mẹ chồng"), "#cuocsonghonnhan"),
+    (("crush", "người yêu", "hẹn hò", "ny "), "#tinhyeu"),
+    (("sếp", "đồng nghiệp", "công ty", "cơ quan", "văn phòng"), "#congso"),
+    (("lương", "tiền", "chi tiêu"), "#taichinhcanhan"),
+]
+DEFAULT_QUESTIONS = {
+    "tinh_yeu": "Gặp chuyện này bạn sẽ làm gì? 🥰",
+    "cong_so": "Ở công ty bạn có ai như vậy không? 😅",
+    "gen_z": "Bạn đứng về phía nào? 👀",
+    "tam_su": "Bạn đã từng trải qua cảm giác này chưa? 🥲",
+    "goc_nhin": "Bạn nghĩ sao về chuyện này? 🤔",
+}
+
+
+def _fix_typos(text: str) -> str:
+    """Drop a plain vowel typed right before the same vowel with a tone mark (e.g. 'baạch' -> 'bạch')."""
+    def base(ch: str) -> str:
+        return unicodedata.normalize("NFD", ch)[0].lower()
+    out: List[str] = []
+    for ch in text:
+        if out and ch != out[-1] and ch.isalpha() and out[-1].isalpha() and base(ch) == base(out[-1]) \
+                and base(ch) in "aeiouy" and out[-1].lower() in "aeiouy":
+            out[-1] = ch
+            continue
+        out.append(ch)
+    return "".join(out)
+
+
+def _hook(title: str, limit: int = 110) -> str:
+    """First complete sentence of the post, or '' when none fits (never cut mid-sentence)."""
+    text = _fix_typos(re.sub(r"\s+", " ", title or "").strip())
+    for sent in re.split(r"(?<=[.!?…])\s+|\n", text):
+        sent = sent.strip().rstrip("…").strip()
+        if 15 <= len(sent) <= limit and len(sent.split()) >= 4:
+            return sent if sent[-1] in ".!?" else sent + "."
+        break
+    return ""
+
+
+def build_caption(title: str, topic: str, cfg: Dict[str, Any]) -> str:
+    topic = str(topic or "")
+    tags_cfg = cfg.get("hashtags") or {}
+    tags = list(tags_cfg.get(topic) or DEFAULT_HASHTAGS.get(topic) or ["#doithuong", "#genztapyeu"])
+    low = (title or "").lower()
+    for words, tag in KEYWORD_HASHTAGS:
+        if tag not in tags and any(w in low for w in words):
+            tags.append(tag)
+    tags = tags[:5]
+    question = (cfg.get("questions") or {}).get(topic) or DEFAULT_QUESTIONS.get(topic) or "Bạn nghĩ sao? 👇"
+    hook = _hook(title)
+    first = f"{hook} {question}" if hook else question
+    return f"{first}\n\n{' '.join(tags)}"
+
+
+def video_seconds(path: Path) -> float:
+    try:
+        out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path)],
+                             capture_output=True, text=True, timeout=60).stdout.strip()
+        return float(out or 0)
+    except Exception:
+        return 0.0
+
+
+def short_first(items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Prefer posts whose text is short enough for a 45-75 s video, keeping score order otherwise."""
+    def long(it: Dict[str, Any]) -> bool:
+        return len(str(it.get("text") or it.get("title") or "")) > 450
+    return [i for i in items if not long(i)] + [i for i in items if long(i)]
 
 
 # ---------------------------------------------------------------- render + review
@@ -198,12 +280,22 @@ def render_and_send(item: Dict[str, Any], slot: str, cfg: Dict[str, Any], state:
         log(f"render failed: {exc}")
         traceback.print_exc()
         return False
+    secs = video_seconds(Path(mp4))
+    max_secs = float(cfg.get("max_video_seconds", 80))
+    if secs > max_secs and not item.get("_allow_long"):
+        log(f"skip {url}: video {secs:.0f}s > {max_secs:.0f}s")
+        state.setdefault("too_long", []).append({"url": url, "mp4": str(mp4), "secs": secs, "item": item})
+        return False
     kit = build_social_post_kit(
         title=str(threads_obj.get("thread_title") or ""),
         topic=str(item.get("_topic") or "all"),
         author=str(threads_obj.get("thread_author") or ""),
         top_comments=threads_obj.get("comments") or [],
     )
+    nice = build_caption(str(threads_obj.get("thread_title") or ""), str(item.get("_topic") or ""), cfg)
+    kit["tiktok_caption"] = nice
+    kit["facebook_caption"] = nice
+    kit["facebook_hashtags"] = [t for t in nice.split() if t.startswith("#")]
     key = str(threads_obj.get("thread_id") or item.get("post_id") or Path(mp4).stem)
     lead = int(cfg["review_minutes"]) * 60 + 5 * 60
     publish_at = max(slot_ts(slot), now_ts() + lead)
@@ -253,6 +345,15 @@ def fill_slot(slot: str, cfg: Dict[str, Any], state: Dict[str, Any], tg: Telegra
         save_state(state)
         if render_and_send(item, slot, cfg, state, tg):
             return True
+        if len(state.get("too_long", [])) >= int(cfg.get("max_long_skips", 3)):
+            break
+    longs = sorted(state.get("too_long", []), key=lambda x: x["secs"])
+    if longs:
+        best = longs[0]
+        state["too_long"] = longs[1:]
+        log(f"all candidates long, using shortest ({best['secs']:.0f}s)")
+        item = dict(best["item"], _allow_long=True)
+        return render_and_send(item, slot, cfg, state, tg)
     return False
 
 
@@ -474,6 +575,7 @@ def cmd_daily(cfg: Dict[str, Any], state: Dict[str, Any], tg: TelegramBotClient)
     state["candidates"] = research(cfg)
     state["tried_urls"] = []
     state["replacements_today"] = 0
+    state["too_long"] = []
     save_state(state)
     if not state["candidates"]:
         tg.send_message(chat_id(), "⚠️ Hôm nay không tìm được bài nào phù hợp.")
