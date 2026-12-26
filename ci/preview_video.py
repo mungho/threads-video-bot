@@ -15,7 +15,7 @@ os.chdir(ROOT)
 
 import re  # noqa: E402
 
-from ci.pipeline import build_caption, bot_config, research, send_video, video_seconds  # noqa: E402
+from ci.pipeline import build_caption, bot_config, funny_score, research, send_video, video_seconds  # noqa: E402
 from threads.telegram_bot import TelegramBotClient, render_video_from_config  # noqa: E402
 
 
@@ -43,7 +43,12 @@ def main() -> None:
         urls = [(os.environ["POST_URL_INPUT"], topic)]
     else:
         cfg["topics"] = [topic] if topic and topic != "all" else cfg["topics"]
-        urls = [(i["url"], i["_topic"]) for i in research(cfg)][:4]
+        found = research(cfg)
+        found.sort(key=lambda i: -funny_score(i)) if topic == "hai_huoc" else None
+        for i in found[:6]:
+            print(f"PREVIEW cand {i['url']} funny={funny_score(i):.2f} likes={i.get('likes')} replies={i.get('replies')} :: "
+                  f"{str(i.get('text') or '')[:160]!r}")
+        urls = [(i["url"], i["_topic"]) for i in found][:4]
     obj = mp4 = None
     for url, tp in urls:
         obj, mp4 = render_video_from_config(url, topic=tp, headless=True)
