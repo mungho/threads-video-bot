@@ -4,8 +4,7 @@
     "tinh_yeu",
     "cong_so",
     "gen_z",
-    "tam_su",
-    "goc_nhin"
+    "tam_su"
   ],
   "extra_keywords": [],
   "daily_time": "07:00",
@@ -23,7 +22,7 @@
     "youtube": "native",
     "facebook": "native"
   },
-  "candidates_per_topic": 5,
+  "candidates_per_topic": 8,
   "max_replacements_per_day": 3,
   "unsafe_words": [],
   "channels": {

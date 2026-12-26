@@ -54,7 +54,7 @@ DEFAULT_UNSAFE = [
     "chống phá", "tổng bí thư", "chủ tịch nước", "thủ tướng", "quốc hội", "bầu cử", "dân chủ", "nhân quyền",
     "đa đảng", "việt tân", "cờ vàng", "biển đông", "đường lưỡi bò", "tham nhũng",
     "ma tuý", "ma túy", "cần sa", "cờ bạc", "cá độ", "lô đề", "vay nóng", "tín dụng đen", "lừa đảo",
-    "súng", "mại dâm", "khiêu dâm", "tự tử", "tự sát",
+    "súng", "mại dâm", "khiêu dâm", "tự tử", "tự sát", "sex", "sexjoke",
     # profanity the voice would read out loud
     "đéo", "địt", "đm", "dm", "đmm", "vcl", "vkl", "vl", "cặc", "lồn", "đĩ", "đụ", "clm", "cc",
 ]
@@ -68,6 +68,13 @@ DEFAULT_NEGATIVE = [
     "béo như", "ngu như", "óc chó", "mất dạy", "vô học", "đồ khốn", "khốn nạn", "láo toét", "khinh bỉ",
     "ghét cay ghét đắng", "cay cú", "qua đời", "ung thư", "bệnh nặng", "tai nạn", "nợ nần", "vỡ nợ",
 ]
+# Softer signs of a sad/heavy/debate post: dropped unless the post is clearly joking (funny score >= 0.5).
+DEFAULT_SOFT_NEGATIVE = [
+    "chia tay", "độc hại", "toxic", "giet", "đánh lừa", "không còn tác dụng", "bần cùng", "nữ quyền", "phân biệt",
+    "mệt mỏi", "kiệt sức", "khóc", "cô đơn", "buồn", "tổn thương", "đau lòng", "ko còn tác dụng", "thất vọng", "bất công",
+    "ghét", "chán", "sợ hãi", "lo âu", "mất ngủ", "overthinking", "người yêu cũ", "red flag", "sex", "sexjoke",
+    "lgbt", "tôn giáo", "phản đối", "tranh cãi",
+]
 # Phrases safe to drop single comments by plain substring (the scraper matches substrings, so no short words).
 NEGATIVE_COMMENT_PHRASES = [
     "óc chó", "mất dạy", "vô học", "đồ khốn", "khốn nạn", "ngu như", "xấu như", "béo như", "chán sống",
@@ -75,8 +82,13 @@ NEGATIVE_COMMENT_PHRASES = [
 ]
 
 
+BENIGN_PHRASES = ("buồn cười", "nhàm chán", "không chán", "ko chán", "hết buồn", "đỡ buồn", "tan biến", "khóc cười")
+
+
 def negative_hits(text: str, words: List[str]) -> List[str]:
     low = (text or "").lower()
+    for phrase in BENIGN_PHRASES:
+        low = low.replace(phrase, " ")
     return [w for w in words if re.search(rf"(?<!\w){re.escape(w)}(?!\w)", low)]
 
 
@@ -108,9 +120,13 @@ def llm_is_negative(item: Dict[str, Any]) -> Optional[bool]:
 def negativity_reason(item: Dict[str, Any], cfg: Dict[str, Any]) -> str:
     """'' when the post is positive enough, else why it was dropped."""
     words = DEFAULT_NEGATIVE + [str(w).lower() for w in cfg.get("negative_words") or []]
-    hits = negative_hits(str(item.get("text") or item.get("title") or ""), words)
+    text = str(item.get("text") or item.get("title") or "")
+    hits = negative_hits(text, words)
     if hits:
         return "bài gốc: " + ", ".join(hits[:3])
+    soft = negative_hits(text, DEFAULT_SOFT_NEGATIVE + [str(w).lower() for w in cfg.get("soft_negative_words") or []])
+    if soft and funny_score(item) < 0.5:
+        return "nặng nề/buồn: " + ", ".join(soft[:3])
     bad_cmts = [c for c in item.get("top_comments") or [] if negative_hits(str(c.get("text") or ""), words)]
     if len(bad_cmts) >= 2:
         return f"{len(bad_cmts)} bình luận tiêu cực"
