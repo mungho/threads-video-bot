@@ -13,7 +13,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 os.chdir(ROOT)
 
-from ci.pipeline import build_caption, bot_config, video_seconds  # noqa: E402
+import re  # noqa: E402
+
+from ci.pipeline import build_caption, bot_config, research, video_seconds  # noqa: E402
 from threads.telegram_bot import TelegramBotClient, render_video_from_config  # noqa: E402
 
 
@@ -26,12 +28,33 @@ def frame_brightness(mp4: Path, at: float) -> float:
     return sum(out) / len(out) if out else 0.0
 
 
+def gaps(mp4: Path) -> list:
+    """Pauses in the voice (music stays under -30 dB), as seconds."""
+    err = subprocess.run(["ffmpeg", "-v", "info", "-i", str(mp4), "-af", "silencedetect=noise=-30dB:d=0.12",
+                          "-f", "null", "-"], capture_output=True, text=True, timeout=300).stderr
+    return [float(x) for x in re.findall(r"silence_duration: ([0-9.]+)", err)]
+
+
 def main() -> None:
-    url = os.environ["POST_URL"]
     topic = os.environ.get("TOPIC", "")
-    obj, mp4 = render_video_from_config(url, topic=topic, headless=True)
-    mp4 = Path(mp4)
+    cfg = bot_config()
+    lo, hi = float(cfg.get("min_video_seconds", 40)), float(cfg.get("max_video_seconds", 80))
+    if os.environ.get("POST_URL_INPUT"):
+        urls = [(os.environ["POST_URL_INPUT"], topic)]
+    else:
+        cfg["topics"] = [topic] if topic and topic != "all" else cfg["topics"]
+        urls = [(i["url"], i["_topic"]) for i in research(cfg)][:4]
+    obj = mp4 = None
+    for url, tp in urls:
+        obj, mp4 = render_video_from_config(url, topic=tp, headless=True)
+        mp4 = Path(mp4)
+        secs = video_seconds(mp4)
+        print(f"PREVIEW try {url}: {secs:.0f}s")
+        if lo <= secs <= hi:
+            break
     secs = video_seconds(mp4)
+    g = gaps(mp4)
+    print(f"PREVIEW pauses: {len(g)}, mean {sum(g) / len(g) if g else 0:.2f}s, max {max(g) if g else 0:.2f}s")
     shots = Path("results/preview"); shots.mkdir(parents=True, exist_ok=True)
     report = []
     for i, frac in enumerate((0.1, 0.5, 0.9), 1):

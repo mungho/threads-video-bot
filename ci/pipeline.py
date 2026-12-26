@@ -259,7 +259,11 @@ def short_first(items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """Prefer posts whose text is short enough for a 45-75 s video, keeping score order otherwise."""
     def long(it: Dict[str, Any]) -> bool:
         return len(str(it.get("text") or it.get("title") or "")) > 450
-    return [i for i in items if not long(i)] + [i for i in items if long(i)]
+
+    def chatty(it: Dict[str, Any]) -> bool:  # enough replies to fill 45-75 s with comments
+        return int(it.get("replies") or 0) >= 25
+    good = [i for i in items if not long(i) and chatty(i)]
+    return good + [i for i in items if i not in good and not long(i)] + [i for i in items if long(i)]
 
 
 # ---------------------------------------------------------------- render + review
@@ -282,8 +286,9 @@ def render_and_send(item: Dict[str, Any], slot: str, cfg: Dict[str, Any], state:
         return False
     secs = video_seconds(Path(mp4))
     max_secs = float(cfg.get("max_video_seconds", 80))
-    if secs > max_secs and not item.get("_allow_long"):
-        log(f"skip {url}: video {secs:.0f}s > {max_secs:.0f}s")
+    min_secs = float(cfg.get("min_video_seconds", 40))
+    if (secs > max_secs or 0 < secs < min_secs) and not item.get("_allow_long"):
+        log(f"skip {url}: video {secs:.0f}s outside {min_secs:.0f}-{max_secs:.0f}s")
         state.setdefault("too_long", []).append({"url": url, "mp4": str(mp4), "secs": secs, "item": item})
         return False
     kit = build_social_post_kit(
@@ -347,11 +352,12 @@ def fill_slot(slot: str, cfg: Dict[str, Any], state: Dict[str, Any], tg: Telegra
             return True
         if len(state.get("too_long", [])) >= int(cfg.get("max_long_skips", 3)):
             break
-    longs = sorted(state.get("too_long", []), key=lambda x: x["secs"])
+    target = 60.0
+    longs = sorted(state.get("too_long", []), key=lambda x: abs(x["secs"] - target))
     if longs:
         best = longs[0]
         state["too_long"] = longs[1:]
-        log(f"all candidates long, using shortest ({best['secs']:.0f}s)")
+        log(f"no candidate in range, using closest ({best['secs']:.0f}s)")
         item = dict(best["item"], _allow_long=True)
         return render_and_send(item, slot, cfg, state, tg)
     return False

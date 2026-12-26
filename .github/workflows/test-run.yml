@@ -87,7 +87,7 @@ jobs:
           if [ -z "$URL" ]; then echo "Không tìm được bài nào (có thể Threads chặn IP của GitHub)."; exit 1; fi
           if [ "${{ inputs.send_telegram }}" = "true" ]; then
             python ci/write_config.py
-            POST_URL="$URL" TOPIC="${{ inputs.topic }}" python ci/preview_video.py
+            POST_URL_INPUT="$INPUT_URL" TOPIC="${{ inputs.topic }}" python ci/preview_video.py
             rm -f threads_auto.json
           else
             python threads_maker.py "$URL" --tts edgetts --voice "$VOICE" --layout overlay --card-theme light --bg-audio assets/backgrounds/audio

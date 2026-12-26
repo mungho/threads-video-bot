@@ -5,6 +5,7 @@ import json
 import random
 import re
 import shutil
+import os
 import subprocess
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -181,6 +182,25 @@ def create_canvas_image(output_path: Path, width: int, height: int, grid_bg: boo
     img.save(output_path)
 
 
+def _trim_edge_silence(path: Path) -> None:
+    """Cut the silence Edge TTS leaves at the start/end of each clip so cards follow each other quickly.
+
+    Set TTS_TRIM_SILENCE=0 to keep clips untouched.
+    """
+    if os.environ.get("TTS_TRIM_SILENCE", "1") == "0" or not path.is_file():
+        return
+    tmp = path.with_name(path.stem + ".trim.mp3")
+    af = ("silenceremove=start_periods=1:start_threshold=-45dB:start_silence=0.02,"
+          "areverse,silenceremove=start_periods=1:start_threshold=-45dB:start_silence=0.06,areverse")
+    try:
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(path), "-af", af, "-c:a", "libmp3lame", "-q:a", "3", str(tmp)],
+                       check=True, timeout=120)
+        if tmp.is_file() and tmp.stat().st_size > 1000:
+            tmp.replace(path)
+    except Exception:
+        tmp.unlink(missing_ok=True)
+
+
 def _synthesize_text(
     text: str,
     filepath: Path,
@@ -202,6 +222,7 @@ def _synthesize_text(
 
     if provider in ("edgetts", "edge", "edge_tts"):
         EdgeTTS(voice=voice, speed=speed).run(text, str(filepath))
+        _trim_edge_silence(Path(filepath))
         return
 
     if provider in ("gtts", "googletranslate"):
@@ -293,8 +314,8 @@ def generate_threads_tts(
     comment_voice: Optional[str] = None,
     lang: str = "vi",
     max_duration: float = 60.0,
-    silence_duration: float = 0.32,
-    min_image_card_duration: float = 4.8,
+    silence_duration: float = float(os.environ.get("CARD_GAP_SECONDS", "0.22")),
+    min_image_card_duration: float = float(os.environ.get("IMAGE_CARD_SECONDS", "3.0")),
     speed: float = 1.0,
     ai_spellcheck_provider: str = "none",
     ai_spellcheck_api_key: Optional[str] = None,
@@ -433,7 +454,7 @@ def generate_threads_tts(
         )
         dur = probe_duration(clip_path)
         has_img = _card_has_attached_image(png_path)
-        hold_dur = max(1.6, min_image_card_duration - dur) if has_img else 0.0
+        hold_dur = max(0.6, min_image_card_duration - dur) if has_img else 0.0
         effective_dur = dur + hold_dur
 
         # Never truncate author's chained story parts (1/N..N/N); for chained stories, allow 60s+ for community replies after the story
@@ -511,7 +532,7 @@ def generate_threads_tts(
                             speed=speed,
                         )
                         rev_dur = probe_duration(rev_mp3)
-                        hold_r = max(1.6, min_image_card_duration - rev_dur) if r_img else 0.0
+                        hold_r = max(0.6, min_image_card_duration - rev_dur) if r_img else 0.0
                         if silence_duration > 0:
                             concat_files.append(silence_path)
                             current_t += silence_duration
