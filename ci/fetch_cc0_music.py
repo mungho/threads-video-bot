@@ -1,8 +1,9 @@
-"""Download CC0 tracks from the FreePD archive mirror and verify each is real audio.
+"""Download public-domain / CC0 piano and calm tracks from Wikimedia Commons.
 
-FreePD music is CC0 1.0 (public domain): free for commercial use, no attribution
-required, redistribution allowed. freepd.com closed in 2025; this uses the
-community mirror at https://a.ocv.me/pub/stuff/music/freepd/.
+Uses the official Commons API and keeps only files whose license is Public
+domain or CC0, so they may be redistributed in this public repo. Each file is
+checked with ffprobe and recorded with its source page and license in
+assets/backgrounds/audio/CREDITS.md.
 """
 from __future__ import annotations
 
@@ -14,23 +15,28 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-BASE = "https://a.ocv.me/pub/stuff/music/freepd/"
-# folder -> name prefix the bot's music agent looks for
-FOLDERS = {"chill": "lofi", "romantic": "piano_sad"}
+API = "https://commons.wikimedia.org/w/api.php"
+UA = {"User-Agent": "threads-video-bot/1.0 (CC0 background music fetch; GitHub Actions)"}
 OUT = Path("assets/backgrounds/audio")
-UA = {"User-Agent": "Mozilla/5.0 (threads-video-bot CC0 music fetch)"}
+# search query -> filename prefix the bot's music agent recognises
+QUERIES = {
+    'Musopen piano nocturne filetype:audio': "piano_sad",
+    'Musopen gymnopedie OR "clair de lune" OR prelude piano filetype:audio': "piano_sad",
+    'Musopen calm OR andante OR adagio filetype:audio': "lofi",
+}
+OK_LICENSE = re.compile(r"public domain|^pd\b|cc0", re.I)
 
 
-def get(url: str) -> bytes:
-    req = urllib.request.Request(url, headers=UA)
+def api(params: dict) -> dict:
+    params = {**params, "format": "json", "formatversion": "2"}
+    req = urllib.request.Request(API + "?" + urllib.parse.urlencode(params), headers=UA)
     with urllib.request.urlopen(req, timeout=60) as resp:
-        return resp.read()
+        return json.loads(resp.read().decode("utf-8"))
 
 
 def duration(path: Path) -> float:
     res = subprocess.run(
-        ["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries", "format=duration",
-         "-of", "default=nw=1:nk=1", str(path)],
+        ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", str(path)],
         capture_output=True, text=True,
     )
     try:
@@ -40,42 +46,57 @@ def duration(path: Path) -> float:
 
 
 def main() -> None:
-    per_folder = int(os.environ.get("PER_FOLDER", "4"))
+    per_query = int(os.environ.get("PER_FOLDER", "3"))
     OUT.mkdir(parents=True, exist_ok=True)
-    credits = []
-    for folder, prefix in FOLDERS.items():
-        html = get(BASE + folder + "/").decode("utf-8", "replace")
-        names = sorted({urllib.parse.unquote(m) for m in re.findall(r'href="([^"?#]+\.mp3)"', html)})
-        names = [n.rsplit("/", 1)[-1] for n in names]
-        print(f"{folder}: {len(names)} mp3 found")
+    credits, seen = [], set()
+    for query, prefix in QUERIES.items():
+        data = api({
+            "action": "query", "generator": "search", "gsrsearch": query, "gsrnamespace": 6,
+            "gsrlimit": 25, "prop": "imageinfo", "iiprop": "url|extmetadata|mime",
+        })
+        pages = (data.get("query") or {}).get("pages") or []
+        print(f"{query!r}: {len(pages)} results")
         kept = 0
-        for name in names:
-            if kept >= per_folder:
+        for page in pages:
+            if kept >= per_query:
                 break
-            slug = re.sub(r"[^a-z0-9]+", "_", Path(name).stem.lower()).strip("_")
-            dest = OUT / f"{prefix}_freepd_{slug}.mp3"
-            url = BASE + folder + "/" + urllib.parse.quote(name)
-            try:
-                dest.write_bytes(get(url))
-            except Exception as exc:
-                print(f"  skip {name}: {exc}")
+            title = page.get("title", "")
+            info = (page.get("imageinfo") or [{}])[0]
+            meta = info.get("extmetadata") or {}
+            lic = (meta.get("LicenseShortName") or {}).get("value", "")
+            if title in seen or not str(info.get("mime", "")).startswith("audio/") or not OK_LICENSE.search(lic):
                 continue
+            seen.add(title)
+            slug = re.sub(r"[^a-z0-9]+", "_", Path(title.split(":", 1)[-1]).stem.lower()).strip("_")[:60]
+            src = OUT / f"_tmp_{slug}{Path(info['url']).suffix}"
+            dest = OUT / f"{prefix}_commons_{slug}.mp3"
+            try:
+                req = urllib.request.Request(info["url"], headers=UA)
+                with urllib.request.urlopen(req, timeout=120) as resp:
+                    src.write_bytes(resp.read())
+                subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(src), "-vn", "-ac", "2",
+                                "-b:a", "160k", str(dest)], check=True)
+            except Exception as exc:
+                print(f"  skip {title}: {exc}")
+                dest.unlink(missing_ok=True)
+                continue
+            finally:
+                src.unlink(missing_ok=True)
             dur = duration(dest)
-            if dur < 45 or dur > 900:
-                print(f"  skip {name}: duration {dur:.0f}s")
+            if dur < 60 or dur > 900:
+                print(f"  skip {title}: duration {dur:.0f}s")
                 dest.unlink(missing_ok=True)
                 continue
             kept += 1
-            credits.append({"file": dest.name, "title": Path(name).stem, "folder": folder,
-                            "source": url, "license": "CC0 1.0 (FreePD)", "duration_s": round(dur)})
-            print(f"  ok {dest.name} ({dur:.0f}s)")
+            credits.append({"file": dest.name, "title": title, "license": lic,
+                            "source": info.get("descriptionurl", ""), "duration_s": round(dur)})
+            print(f"  ok {dest.name} ({dur:.0f}s, {lic})")
     if not credits:
         raise SystemExit("No tracks downloaded")
-    lines = ["# Nhạc nền CC0", "",
-             "Nguồn: FreePD (freepd.com, đã đóng 2025), bản lưu tại https://a.ocv.me/pub/stuff/music/freepd/.",
-             "Giấy phép: CC0 1.0 Universal (public domain), dùng thương mại, không cần ghi nguồn, được phân phối lại.",
-             "", "| File | Bài | Thư mục | Thời lượng |", "|---|---|---|---|"]
-    lines += [f"| {c['file']} | {c['title']} | {c['folder']} | {c['duration_s']}s |" for c in credits]
+    lines = ["# Nhạc nền miễn phí bản quyền", "",
+             "Tải từ Wikimedia Commons, chỉ giữ file có giấy phép Public domain hoặc CC0 (được dùng thương mại và phân phối lại).",
+             "", "| File | Nguồn | Giấy phép | Thời lượng |", "|---|---|---|---|"]
+    lines += [f"| {c['file']} | [{c['title']}]({c['source']}) | {c['license']} | {c['duration_s']}s |" for c in credits]
     (OUT / "CREDITS.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     (OUT / "credits.json").write_text(json.dumps(credits, ensure_ascii=False, indent=2), encoding="utf-8")
 
