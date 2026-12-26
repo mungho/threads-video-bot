@@ -1432,6 +1432,9 @@ def render_threads_video(
             if edit_plan and edit_plan.visual_style.bg_video_filter
             else ""
         )
+        # BG_GRADE overrides the mood grading (e.g. keep backgrounds bright instead of the darker sad/dramatic looks).
+        if os.environ.get("BG_GRADE") is not None:
+            grade_suffix = f",{os.environ['BG_GRADE']}" if os.environ["BG_GRADE"].strip() else ""
         bg_clips = _collect_sequence_bg_clips(bg_video_path, total_duration)
         if len(bg_clips) > 1:
             print_substep(f"🎞️ Tự ghép nối tiếp {len(bg_clips)} clip nền cho đủ {total_duration:.1f}s...", style="cyan")

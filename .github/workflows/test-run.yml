@@ -26,6 +26,8 @@ env:
   PYTHONUNBUFFERED: "1"
   PYTHONIOENCODING: utf-8
   FFMPEG_ENCODER: libx264
+  # Bright, cheerful backgrounds (user, 26/12) instead of the darker mood grading.
+  BG_GRADE: "eq=brightness=0.05:contrast=1.03:saturation=1.15"
 
 jobs:
   test:
