@@ -53,6 +53,8 @@ DEFAULT_UNSAFE = [
     "đa đảng", "việt tân", "cờ vàng", "biển đông", "đường lưỡi bò", "tham nhũng",
     "ma tuý", "ma túy", "cần sa", "cờ bạc", "cá độ", "lô đề", "vay nóng", "tín dụng đen", "lừa đảo",
     "súng", "mại dâm", "khiêu dâm", "tự tử", "tự sát",
+    # profanity the voice would read out loud
+    "đéo", "địt", "đm", "dm", "đmm", "vcl", "vkl", "vl", "cặc", "lồn", "đĩ", "đụ", "clm", "cc",
 ]
 
 
@@ -82,6 +84,10 @@ def bot_config() -> Dict[str, Any]:
     cfg.setdefault("candidates_per_topic", 5)
     cfg.setdefault("max_replacements_per_day", 3)
     cfg.setdefault("unsafe_words", [])
+    # one-off test run overrides (workflow_dispatch inputs)
+    if os.environ.get("TEST_SLOT", "").strip():
+        cfg["publish_slots"] = [os.environ["TEST_SLOT"].strip()]
+        cfg["review_minutes"] = int(os.environ.get("TEST_REVIEW_MINUTES", "10") or 10)
     return cfg
 
 
@@ -199,7 +205,8 @@ def render_and_send(item: Dict[str, Any], slot: str, cfg: Dict[str, Any], state:
         top_comments=threads_obj.get("comments") or [],
     )
     key = str(threads_obj.get("thread_id") or item.get("post_id") or Path(mp4).stem)
-    publish_at = max(slot_ts(slot), now_ts() + 15 * 60)
+    lead = int(cfg["review_minutes"]) * 60 + 5 * 60
+    publish_at = max(slot_ts(slot), now_ts() + lead)
     cutoff = publish_at - int(cfg["review_minutes"]) * 60
     platforms = ", ".join(cfg.get("platforms") or []) or "chưa bật nền tảng nào"
     caption = (
@@ -462,7 +469,7 @@ def cmd_daily(cfg: Dict[str, Any], state: Dict[str, Any], tg: TelegramBotClient)
         return
     review = int(cfg["review_minutes"]) * 60
     slots = [s for s in cfg["publish_slots"] if slot_ts(s) - review > now_ts() + 20 * 60]
-    if not slots:  # started late (manual run / delay): still make one video
+    if os.environ.get("TEST_SLOT", "").strip() or not slots:  # test run / started late: one video
         slots = list(cfg["publish_slots"])[-1:]
     state["candidates"] = research(cfg)
     state["tried_urls"] = []
@@ -539,6 +546,11 @@ def main() -> None:
     cmd_poll(cfg, state, tg)      # handle taps first so a reject never misses its cutoff
     cmd_daily(cfg, state, tg)
     cmd_poll(cfg, state, tg)
+    # Test runs stay alive until every video of the test is scheduled (no waiting on cron).
+    wait_until = now_ts() + int(os.environ.get("TEST_WAIT_MINUTES", "0") or 0) * 60
+    while now_ts() < wait_until and any(v.get("status") == "pending" for v in state.get("queue", {}).values()):
+        time.sleep(30)
+        cmd_poll(cfg, state, tg)
 
 
 if __name__ == "__main__":

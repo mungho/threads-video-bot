@@ -15,6 +15,12 @@ on:
         description: "Làm lô video hôm nay ngay (bỏ qua giờ hẹn)"
         type: boolean
         default: false
+      test_slot:
+        description: "Chạy thử 1 video, đăng lúc HH:MM hôm nay (để trống = chạy bình thường)"
+        default: ""
+      test_review_minutes:
+        description: "Chạy thử: được từ chối trước giờ đăng bao nhiêu phút"
+        default: "10"
 
 permissions:
   contents: read
@@ -100,7 +106,10 @@ jobs:
           FB_PAGE_ACCESS_TOKEN: ${{ secrets.FB_PAGE_ACCESS_TOKEN }}
           TIKTOK_STORAGE_STATE_JSON: ${{ secrets.TIKTOK_STORAGE_STATE_JSON }}
           BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY }}
-          FORCE_DAILY: ${{ inputs.force_daily && 'true' || 'false' }}
+          FORCE_DAILY: ${{ (inputs.force_daily || inputs.test_slot != '') && 'true' || 'false' }}
+          TEST_SLOT: ${{ inputs.test_slot }}
+          TEST_REVIEW_MINUTES: ${{ inputs.test_review_minutes }}
+          TEST_WAIT_MINUTES: ${{ inputs.test_slot != '' && '40' || '0' }}
         run: |
           python ci/write_config.py
           python ci/pipeline.py
