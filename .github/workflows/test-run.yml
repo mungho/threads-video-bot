@@ -1,0 +1,91 @@
+name: Chạy thử (quét Threads + dựng 1 video)
+
+# Manual test. Needs no secrets. The video is attached to the run as an artifact.
+on:
+  workflow_dispatch:
+    inputs:
+      topic:
+        description: "Chủ đề (all, tam_su, tinh_yeu, cong_so, tai_chinh, gen_z, goc_nhin) hoặc từ khoá"
+        default: "tam_su"
+      url:
+        description: "Link bài Threads (bỏ trống để tự lấy bài top của chủ đề)"
+        default: ""
+      voice:
+        description: "vi-VN-HoaiMyNeural (nữ) hoặc vi-VN-NamMinhNeural (nam)"
+        default: "vi-VN-HoaiMyNeural"
+
+permissions:
+  contents: read
+
+env:
+  TZ: Asia/Ho_Chi_Minh
+  PYTHONUNBUFFERED: "1"
+  PYTHONIOENCODING: utf-8
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: ci/requirements-ci.txt
+
+      - name: Cài ffmpeg và font tiếng Việt
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-noto-core fonts-dejavu-core
+
+      - name: Cài thư viện Python
+        run: pip install -r ci/requirements-ci.txt
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-1.49.1-chromium
+
+      - name: Cài Chromium
+        run: python -m playwright install --with-deps chromium
+
+      - name: Tạo cấu hình
+        env:
+          BOT_VOICE: ${{ inputs.voice }}
+        run: python ci/write_config.py
+
+      - name: Quét Threads theo chủ đề
+        if: inputs.url == ''
+        run: |
+          python threads_maker.py --research --topic "${{ inputs.topic }}" --research-limit 3 | tee research.log
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          data = json.loads(Path("video_creation/data/threads_trends.json").read_text(encoding="utf-8"))
+          items = data.get("items") or data.get("results") or data.get("posts") or (data if isinstance(data, list) else [])
+          url = next((i.get("url") for i in items if isinstance(i, dict) and i.get("url")), "")
+          print("Bài được chọn:", url or "(không có)")
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as fh:
+              fh.write(f"POST_URL={url}\n")
+          PY
+
+      - name: Dựng video
+        env:
+          INPUT_URL: ${{ inputs.url }}
+          VOICE: ${{ inputs.voice }}
+        run: |
+          URL="${INPUT_URL:-$POST_URL}"
+          if [ -z "$URL" ]; then echo "Không tìm được bài nào (có thể Threads chặn IP của GitHub)."; exit 1; fi
+          python threads_maker.py "$URL" --tts edgetts --voice "$VOICE" --layout overlay --card-theme light
+          ls -la results/threads || true
+
+      - name: Tải video về
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: video-thu
+          path: |
+            results/threads/*.mp4
+            results/threads/*.jpg
+          if-no-files-found: warn
+          retention-days: 7

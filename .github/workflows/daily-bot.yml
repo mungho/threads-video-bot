@@ -1,0 +1,102 @@
+name: Bot hằng ngày (Telegram)
+
+# 19:00 (giờ VN) gửi danh sách bài qua Telegram, bạn bấm "🎬 Tạo Video".
+# Từ 19:30 tới 23:00, cứ 30 phút kiểm tra một lần: có lượt bấm thì dựng và gửi .mp4 về Telegram.
+# Lượt không có việc gì sẽ dừng sau vài giây, không cài thư viện.
+on:
+  schedule:
+    - cron: "0,30 12-15 * * *"   # 19:00–22:30 giờ VN (UTC+7)
+    - cron: "0 16 * * *"         # 23:00 giờ VN
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: telegram-bot
+  cancel-in-progress: false
+
+env:
+  TZ: Asia/Ho_Chi_Minh
+  PYTHONUNBUFFERED: "1"
+  PYTHONIOENCODING: utf-8
+  BOT_SCHEDULE_TIME: ${{ vars.BOT_SCHEDULE_TIME || '19:00' }}
+  BOT_TOPIC: ${{ vars.BOT_TOPIC || 'all' }}
+  BOT_LIST_LIMIT: ${{ vars.BOT_LIST_LIMIT || '6' }}
+  BOT_VOICE: ${{ vars.BOT_VOICE || 'vi-VN-HoaiMyNeural' }}
+  BOT_THEME: ${{ vars.BOT_THEME || 'light' }}
+  BOT_BG_PRESET: ${{ vars.BOT_BG_PRESET || 'auto-director' }}
+  BOT_MUSIC: ${{ vars.BOT_MUSIC || 'auto' }}
+
+jobs:
+  bot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      # Bot state (last update id, sent list, done posts) lives in the Actions cache,
+      # not in the repo, so it is not published.
+      - name: Khôi phục trạng thái bot
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            video_creation/data/telegram_state.json
+            video_creation/data/telegram_pending.json
+            video_creation/data/threads_done.json
+            video_creation/data/threads_trends.json
+          key: bot-state-${{ github.run_id }}
+          restore-keys: bot-state-
+
+      - name: Có việc cần làm không?
+        id: check
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          FORCE_RUN: ${{ github.event_name == 'workflow_dispatch' }}
+        run: python3 ci/should_run.py
+
+      - uses: actions/setup-python@v5
+        if: steps.check.outputs.run == 'true'
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: ci/requirements-ci.txt
+
+      - name: Cài ffmpeg, font và thư viện
+        if: steps.check.outputs.run == 'true'
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-noto-core fonts-dejavu-core
+          pip install -r ci/requirements-ci.txt
+
+      - uses: actions/cache@v4
+        if: steps.check.outputs.run == 'true'
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-1.49.1-chromium
+
+      - name: Cài Chromium
+        if: steps.check.outputs.run == 'true'
+        run: python -m playwright install --with-deps chromium
+
+      - name: Chạy bot Telegram (4 phút, cộng thời gian dựng)
+        if: steps.check.outputs.run == 'true'
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
+          BOT_WINDOW_SECONDS: "240"
+        run: |
+          python ci/write_config.py
+          python ci/run_bot_window.py
+
+      - name: Lưu trạng thái bot
+        if: always() && steps.check.outputs.run == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            video_creation/data/telegram_state.json
+            video_creation/data/telegram_pending.json
+            video_creation/data/threads_done.json
+            video_creation/data/threads_trends.json
+          key: bot-state-${{ github.run_id }}
