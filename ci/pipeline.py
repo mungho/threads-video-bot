@@ -123,7 +123,20 @@ def client() -> TelegramBotClient:
     token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
     if not token:
         raise SystemExit("TELEGRAM_BOT_TOKEN secret is missing")
-    return TelegramBotClient(token)
+    return TelegramBotClient(token, timeout=300)  # video uploads need more than the default 35 s
+
+
+def send_video(tg: TelegramBotClient, mp4: Path, caption: str) -> Dict[str, Any]:
+    """Upload a video, retrying network timeouts (GitHub -> Telegram uploads sometimes stall)."""
+    for attempt in range(3):
+        try:
+            return tg.send_video(chat_id(), mp4, caption=caption)
+        except Exception as exc:
+            if attempt == 2:
+                raise
+            log(f"send_video failed ({type(exc).__name__}), retry {attempt + 1}")
+            time.sleep(20 * (attempt + 1))
+    return {}
 
 
 def chat_id() -> str:
@@ -314,7 +327,7 @@ def render_and_send(item: Dict[str, Any], slot: str, cfg: Dict[str, Any], state:
         f"🕒 Đăng lúc <b>{hm(publish_at)}</b> lên {esc(platforms)}. "
         f"Muốn bỏ thì bấm ❌ trước {hm(cutoff)}, không bấm gì là bot tự đăng."
     )
-    msg = tg.send_video(chat_id(), Path(mp4), caption=caption[:1000])
+    msg = send_video(tg, Path(mp4), caption[:1000])
     tg._post("editMessageReplyMarkup", data={
         "chat_id": chat_id(), "message_id": msg.get("message_id"), "reply_markup": keyboard(key)})
     video = (msg or {}).get("video") or (msg or {}).get("document") or {}

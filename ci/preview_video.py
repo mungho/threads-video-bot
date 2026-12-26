@@ -15,7 +15,7 @@ os.chdir(ROOT)
 
 import re  # noqa: E402
 
-from ci.pipeline import build_caption, bot_config, research, video_seconds  # noqa: E402
+from ci.pipeline import build_caption, bot_config, research, send_video, video_seconds  # noqa: E402
 from threads.telegram_bot import TelegramBotClient, render_video_from_config  # noqa: E402
 
 
@@ -66,8 +66,8 @@ def main() -> None:
     caption = build_caption(str(obj.get("thread_title") or ""), topic, bot_config())
     token, chat = os.environ.get("TELEGRAM_BOT_TOKEN", ""), os.environ.get("TELEGRAM_CHAT_ID", "")
     if token and chat:
-        tg = TelegramBotClient(token)
-        tg.send_video(chat, mp4, caption=(f"🧪 Video XEM THỬ nền mới ({secs:.0f}s), không đăng lên TikTok.\n\n{caption}")[:1000])
+        tg = TelegramBotClient(token, timeout=300)
+        send_video(tg, mp4, (f"🧪 Video XEM THỬ nền mới ({secs:.0f}s), không đăng lên TikTok.\n\n{caption}")[:1000])
         print("PREVIEW sent to Telegram")
 
 
