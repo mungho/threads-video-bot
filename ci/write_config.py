@@ -20,7 +20,7 @@ def main() -> None:
         "voice": env("BOT_VOICE", "vi-VN-HoaiMyNeural"),
         "comment_tts": "edgetts",
         "comment_voice": env("BOT_VOICE", "vi-VN-HoaiMyNeural"),
-        "speed": float(env("BOT_SPEED", "1.15")),
+        "speed": float(env("BOT_SPEED", "1.5")),  # 1.3x the old 1.15 (user, 26/12)
         "layout": "overlay",
         "card_theme": env("BOT_THEME", "light"),
         "bg_video_preset": env("BOT_BG_PRESET", "auto-director"),
