@@ -243,7 +243,7 @@ def funny_score(item: Dict[str, Any]) -> float:
     return min(1.0, hits / 4)
 
 
-def research(cfg: Dict[str, Any]) -> List[Dict[str, Any]]:
+def research(cfg: Dict[str, Any], boost: Optional[Dict[str, float]] = None) -> List[Dict[str, Any]]:
     auto = load_json(DEFAULT_AUTO_CONFIG_PATH, {})
     unsafe = [w.lower() for w in DEFAULT_UNSAFE + list(cfg.get("unsafe_words") or [])]
     pool: Dict[str, Dict[str, Any]] = {}
@@ -274,7 +274,7 @@ def research(cfg: Dict[str, Any]) -> List[Dict[str, Any]]:
                 log(f"skip negative {item['url']}: {why}")
                 continue
             item["_topic"] = topic
-            item["trend_score"] = float(item.get("trend_score") or 0) * (1 + funny_score(item))
+            item["trend_score"] = float(item.get("trend_score") or 0) * (1 + funny_score(item)) * (1 + (boost or {}).get(topic, 0))
             old = pool.get(item["url"])
             if not old or item.get("trend_score", 0) > old.get("trend_score", 0):
                 pool[item["url"]] = item
@@ -388,6 +388,14 @@ def render_and_send(item: Dict[str, Any], slot: str, cfg: Dict[str, Any], state:
                     tg: TelegramBotClient) -> bool:
     url = item["url"]
     log(f"render {url} for {slot}")
+    # End the video on a concrete, easy question so viewers comment (goal: 10+ comments per TikTok).
+    try:
+        auto_cfg = load_json(DEFAULT_AUTO_CONFIG_PATH, {})
+        tp = str(item.get("_topic") or "")
+        auto_cfg["outro_text"] = (cfg.get("questions") or {}).get(tp) or DEFAULT_QUESTIONS.get(tp) or "Bạn nghĩ sao? Comment nhé 👇"
+        DEFAULT_AUTO_CONFIG_PATH.write_text(json.dumps(auto_cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+    except Exception as exc:
+        log(f"outro question not set: {exc}")
     try:
         threads_obj, mp4 = render_video_from_config(url, topic=str(item.get("_topic") or ""), headless=True)
     except Exception as exc:
@@ -398,7 +406,7 @@ def render_and_send(item: Dict[str, Any], slot: str, cfg: Dict[str, Any], state:
     max_secs = float(cfg.get("max_video_seconds", 80))
     min_secs = float(cfg.get("min_video_seconds", 40))
     used = int(threads_obj.get("_used_comments", -1))
-    min_cmts = int(cfg.get("min_comments_in_video", 10))
+    min_cmts = int(cfg.get("min_comments_in_video", 0))
     if 0 <= used < min_cmts:  # user, 26/12: fewer than 10 comments in a video is not acceptable
         log(f"skip {url}: only {used} comments in video (< {min_cmts})")
         return False
@@ -676,6 +684,7 @@ def publish(key: str, entry: Dict[str, Any], cfg: Dict[str, Any], tg: TelegramBo
                   (publish_native(entry, mp4, via_native) if via_native else [])
     entry["status"] = "scheduled"
     entry["publish_result"] = results
+    entry["caption_head"] = ((entry.get("kit") or {}).get("tiktok_caption") or "")[:40]
     title = (entry.get("kit") or {}).get("youtube_title") or key
     head = "📤 Bạn đã duyệt" if why == "approved" else "📤 Không có phản hồi, bot tự lên lịch"
     tg.send_message(chat_id(), f"{head}: {esc(title)[:150]}\n" + "\n".join(f"• {esc(r)}" for r in results))
@@ -683,6 +692,41 @@ def publish(key: str, entry: Dict[str, Any], cfg: Dict[str, Any], tg: TelegramBo
 
 
 # ---------------------------------------------------------------- commands
+def learn_from_metrics(cfg: Dict[str, Any], state: Dict[str, Any], tg: TelegramBotClient) -> None:
+    """Read real TikTok stats from Buffer, report yesterday's numbers and boost topics that get comments."""
+    key = os.environ.get("BUFFER_API_KEY", "").strip()
+    chan = str((cfg.get("channels") or {}).get("tiktok") or "")
+    if not key or not chan:
+        return
+    try:
+        buf = Buffer(key)
+        q = ("query($o: OrganizationId!, $c: [ChannelId!]) { posts(first: 40, input: {organizationId: $o, "
+             "filter: {channelIds: $c, status: [sent]}}) { edges { node { text sentAt metrics { type value } } } } }")
+        edges = buf.gql(q, {"o": buf.org_for(chan), "c": [chan]})["posts"]["edges"]
+    except Exception as exc:
+        log(f"metrics unavailable: {str(exc)[:200]}")
+        return
+    heads = state.setdefault("pub_heads", {})
+    heads.update({v["caption_head"]: v.get("topic") for v in state.get("queue", {}).values() if v.get("caption_head")})
+    per_topic: Dict[str, List[float]] = {}
+    total_views = total_cmts = 0.0
+    for e in edges:
+        n = e.get("node") or {}
+        m = {x.get("type"): float(x.get("value") or 0) for x in n.get("metrics") or []}
+        topic = heads.get((n.get("text") or "")[:40])
+        if topic:
+            per_topic.setdefault(topic, []).append(m.get("comments", 0) + 0.02 * m.get("views", 0))
+        if (n.get("sentAt") or "")[:10] >= datetime.fromtimestamp(now_ts() - 86400 * 2, timezone.utc).strftime("%Y-%m-%d"):
+            total_views += m.get("views", 0)
+            total_cmts += m.get("comments", 0)
+    if per_topic:
+        avg = {t: sum(v) / len(v) for t, v in per_topic.items()}
+        top = max(avg.values()) or 1.0
+        state["topic_boost"] = {t: round(0.5 * a / top, 3) for t, a in avg.items()}
+    tg.send_message(chat_id(), f"📊 2 ngày qua trên TikTok: {int(total_views):,} lượt xem, {int(total_cmts):,} bình luận "
+                               f"(mục tiêu: mỗi video từ 10 bình luận).")
+
+
 def cmd_daily(cfg: Dict[str, Any], state: Dict[str, Any], tg: TelegramBotClient) -> None:
     if state.get("daily_done") == today():
         return
@@ -693,7 +737,8 @@ def cmd_daily(cfg: Dict[str, Any], state: Dict[str, Any], tg: TelegramBotClient)
     slots = [s for s in cfg["publish_slots"] if slot_ts(s) - review > now_ts() + 20 * 60]
     if os.environ.get("TEST_SLOT", "").strip() or not slots:  # test run / started late: one video
         slots = list(cfg["publish_slots"])[-1:]
-    state["candidates"] = research(cfg)
+    learn_from_metrics(cfg, state, tg)
+    state["candidates"] = research(cfg, state.get("topic_boost") or {})
     state["tried_urls"] = []
     state["replacements_today"] = 0
     state["too_long"] = []

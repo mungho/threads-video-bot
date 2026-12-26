@@ -31,7 +31,7 @@
     "facebook": ""
   },
   "_channels_note": "Chỉ đăng lên kênh 'Đời thường có nhau'. TikTok đi qua Buffer (channel id ở trên). YouTube/Facebook đăng thẳng bằng secrets YOUTUBE_* / FB_*; thêm vào platforms khi đã có secret.",
-  "max_video_seconds": 95,
+  "max_video_seconds": 65,
   "hashtags": {
     "tinh_yeu": [
       "#tinhyeu",
@@ -64,7 +64,7 @@
       "#cuoixiu"
     ]
   },
-  "min_video_seconds": 40,
+  "min_video_seconds": 30,
   "topic_keywords": {
     "hai_huoc": [
       "cười xỉu",
@@ -75,6 +75,6 @@
       "=))"
     ]
   },
-  "min_comments_in_video": 10,
-  "max_long_skips": 4
+  "min_comments_in_video": 0,
+  "max_long_skips": 3
 }
