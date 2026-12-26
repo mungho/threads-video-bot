@@ -21,6 +21,7 @@ env:
   TZ: Asia/Ho_Chi_Minh
   PYTHONUNBUFFERED: "1"
   PYTHONIOENCODING: utf-8
+  FFMPEG_ENCODER: libx264
 
 jobs:
   test:
@@ -73,6 +74,8 @@ jobs:
         env:
           INPUT_URL: ${{ inputs.url }}
           VOICE: ${{ inputs.voice }}
+          PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
+          PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
         run: |
           URL="${INPUT_URL:-$POST_URL}"
           if [ -z "$URL" ]; then echo "Không tìm được bài nào (có thể Threads chặn IP của GitHub)."; exit 1; fi

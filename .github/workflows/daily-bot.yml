@@ -20,6 +20,7 @@ env:
   TZ: Asia/Ho_Chi_Minh
   PYTHONUNBUFFERED: "1"
   PYTHONIOENCODING: utf-8
+  FFMPEG_ENCODER: libx264
   BOT_SCHEDULE_TIME: ${{ vars.BOT_SCHEDULE_TIME || '19:00' }}
   BOT_TOPIC: ${{ vars.BOT_TOPIC || 'all' }}
   BOT_LIST_LIMIT: ${{ vars.BOT_LIST_LIMIT || '6' }}
@@ -85,6 +86,7 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
+          PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
           BOT_WINDOW_SECONDS: "240"
         run: |
           python ci/write_config.py
