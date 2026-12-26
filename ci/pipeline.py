@@ -155,15 +155,30 @@ def is_safe(item: Dict[str, Any], words: List[str]) -> bool:
     return not any(re.search(rf"(?<!\w){re.escape(w)}(?!\w)", blob) for w in words)
 
 
+FUNNY_MARKERS = ("=))", ":))", "=)))", "haha", "hahaha", "kkk", "😂", "🤣", "cười xỉu", "cười ẻ", "cười đau bụng",
+                 "dở khóc dở cười", "hài", "bựa", "lầy", "xỉu", "toang", "cứu", "trời ơi", "lol", "ảo ma", "chịu luôn")
+
+
+def funny_score(item: Dict[str, Any]) -> float:
+    """0..1: how much a post (and its top comments) reads as light-hearted / funny."""
+    text = " ".join([str(item.get("text") or item.get("title") or "")] +
+                    [str(c.get("text") or "") for c in (item.get("top_comments") or item.get("comments") or [])
+                     if isinstance(c, dict)]).lower()
+    hits = sum(text.count(m) for m in FUNNY_MARKERS)
+    return min(1.0, hits / 4)
+
+
 def research(cfg: Dict[str, Any]) -> List[Dict[str, Any]]:
     auto = load_json(DEFAULT_AUTO_CONFIG_PATH, {})
     unsafe = [w.lower() for w in DEFAULT_UNSAFE + list(cfg.get("unsafe_words") or [])]
     pool: Dict[str, Dict[str, Any]] = {}
     for topic in cfg["topics"]:
+        own_kws = [str(k) for k in (cfg.get("topic_keywords") or {}).get(topic, []) if str(k).strip()]
         try:
             report = research_threads_trends(
                 topic=str(topic),
-                custom_keywords=[str(k) for k in cfg.get("extra_keywords") or [] if str(k).strip()] or None,
+                custom_keywords=own_kws or [str(k) for k in cfg.get("extra_keywords") or [] if str(k).strip()] or None,
+                exclusive_custom=bool(own_kws),
                 limit=int(cfg["candidates_per_topic"]),
                 min_likes=int(auto.get("min_likes", 80)),
                 min_replies=int(auto.get("min_replies", 10)),
@@ -180,6 +195,7 @@ def research(cfg: Dict[str, Any]) -> List[Dict[str, Any]]:
             if not item.get("url") or not is_safe(item, unsafe):
                 continue
             item["_topic"] = topic
+            item["trend_score"] = float(item.get("trend_score") or 0) * (1 + funny_score(item))
             old = pool.get(item["url"])
             if not old or item.get("trend_score", 0) > old.get("trend_score", 0):
                 pool[item["url"]] = item
@@ -197,6 +213,7 @@ def research(cfg: Dict[str, Any]) -> List[Dict[str, Any]]:
 
 # ---------------------------------------------------------------- captions
 DEFAULT_HASHTAGS = {
+    "hai_huoc": ["#haihuoc", "#genztapyeu", "#cuoixiu"],
     "tinh_yeu": ["#tinhyeu", "#genztapyeu", "#chuyentinhyeu"],
     "cong_so": ["#congso", "#dilam", "#tinhyeucongso"],
     "gen_z": ["#genz", "#genztapyeu", "#doisonggenz"],
@@ -211,6 +228,7 @@ KEYWORD_HASHTAGS = [
     (("lương", "tiền", "chi tiêu"), "#taichinhcanhan"),
 ]
 DEFAULT_QUESTIONS = {
+    "hai_huoc": "Có ai nhịn cười được không? 🤣",
     "tinh_yeu": "Gặp chuyện này bạn sẽ làm gì? 🥰",
     "cong_so": "Ở công ty bạn có ai như vậy không? 😅",
     "gen_z": "Bạn đứng về phía nào? 👀",

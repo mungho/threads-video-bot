@@ -1,5 +1,6 @@
 {
   "topics": [
+    "hai_huoc",
     "tinh_yeu",
     "cong_so",
     "gen_z",
@@ -57,7 +58,22 @@
       "#doithuong",
       "#genztapyeu",
       "#cuocsong"
+    ],
+    "hai_huoc": [
+      "#haihuoc",
+      "#genztapyeu",
+      "#cuoixiu"
     ]
   },
-  "min_video_seconds": 40
+  "min_video_seconds": 40,
+  "topic_keywords": {
+    "hai_huoc": [
+      "cười xỉu",
+      "dở khóc dở cười",
+      "bài kiểm tra",
+      "học sinh lầy",
+      "hài hước",
+      "=))"
+    ]
+  }
 }
