@@ -79,7 +79,7 @@ jobs:
         run: |
           URL="${INPUT_URL:-$POST_URL}"
           if [ -z "$URL" ]; then echo "Không tìm được bài nào (có thể Threads chặn IP của GitHub)."; exit 1; fi
-          python threads_maker.py "$URL" --tts edgetts --voice "$VOICE" --layout overlay --card-theme light
+          python threads_maker.py "$URL" --tts edgetts --voice "$VOICE" --layout overlay --card-theme light --bg-audio assets/backgrounds/audio
           ls -la results/threads || true
 
       - name: Tải video về

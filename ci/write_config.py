@@ -25,6 +25,8 @@ def main() -> None:
         "card_theme": env("BOT_THEME", "light"),
         "bg_video_preset": env("BOT_BG_PRESET", "auto-director"),
         "bg_audio_preset": env("BOT_MUSIC", "auto"),
+        # YouTube blocks GitHub runners: use the repo's own royalty-free tracks.
+        "bg_audio": env("BOT_BG_AUDIO", "assets/backgrounds/audio"),
         "bg_volume": 0.25,
         "max_comments": 6,
         "vietnamese_only": True,
