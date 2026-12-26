@@ -8,6 +8,12 @@ import json
 import os
 from pathlib import Path
 
+NEGATIVE_COMMENT_PHRASES = [
+    "óc chó", "mất dạy", "vô học", "đồ khốn", "khốn nạn", "ngu như", "xấu như", "béo như", "chán sống",
+    "muốn chết", "ngoại tình", "cắm sừng", "bóc phốt", "đánh nhau", "bạo hành", "tiểu tam", "láo toét",
+    "đéo", "địt", "đmm", "vcl", "vkl", "cặc", "lồn",
+]
+
 
 def env(name: str, default: str = "") -> str:
     return os.environ.get(name, "").strip() or default
@@ -34,7 +40,8 @@ def main() -> None:
         "vietnamese_only": True,
         "min_likes": 80,
         "min_replies": 20,
-        "blocked_words": ["ib", "zalo", "tuyển ctv", "việc nhẹ lương cao"],
+        # Comments containing these are skipped by the scraper (substring match, so phrases only).
+        "blocked_words": ["ib", "zalo", "tuyển ctv", "việc nhẹ lương cao", *NEGATIVE_COMMENT_PHRASES],
         "ai_spellcheck_provider": "gemini" if env("GEMINI_API_KEY") else "none",
         "ai_spellcheck_api_key": env("GEMINI_API_KEY"),
         "telegram_bot_token": env("TELEGRAM_BOT_TOKEN"),

@@ -1,0 +1,35 @@
+name: Kiểm tra bộ lọc tiêu cực (không gửi, không đăng)
+
+on:
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+env:
+  TZ: Asia/Ho_Chi_Minh
+  PYTHONUNBUFFERED: "1"
+  PYTHONIOENCODING: utf-8
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: ci/requirements-ci.txt
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg && pip install -r ci/requirements-ci.txt
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-1.49.1
+      - run: python -m playwright install --with-deps chromium
+      - name: Báo cáo
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          TELEGRAM_BOT_TOKEN: dummy
+        run: python ci/write_config.py && python ci/pipeline.py filter-report && rm -f threads_auto.json

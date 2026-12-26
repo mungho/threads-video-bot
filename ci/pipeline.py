@@ -60,6 +60,65 @@ DEFAULT_UNSAFE = [
 ]
 
 
+# Negative / toxic content (user, 26/12: only pass on positive content). Matched on word boundaries.
+DEFAULT_NEGATIVE = [
+    "chán sống", "muốn chết", "tuyệt vọng", "trầm cảm", "bế tắc", "tự hại", "rạch tay", "tự làm đau",
+    "ngoại tình", "cắm sừng", "phản bội", "lừa dối", "tiểu tam", "ly hôn", "bạo hành", "bạo lực", "đánh đập",
+    "đánh nhau", "giết người", "bóc phốt", "tố cáo", "tẩy chay", "chửi", "miệt thị", "body shaming", "xấu như",
+    "béo như", "ngu như", "óc chó", "mất dạy", "vô học", "đồ khốn", "khốn nạn", "láo toét", "khinh bỉ",
+    "ghét cay ghét đắng", "cay cú", "qua đời", "ung thư", "bệnh nặng", "tai nạn", "nợ nần", "vỡ nợ",
+]
+# Phrases safe to drop single comments by plain substring (the scraper matches substrings, so no short words).
+NEGATIVE_COMMENT_PHRASES = [
+    "óc chó", "mất dạy", "vô học", "đồ khốn", "khốn nạn", "ngu như", "xấu như", "béo như", "chán sống",
+    "muốn chết", "ngoại tình", "cắm sừng", "bóc phốt", "đánh nhau", "bạo hành", "tiểu tam", "láo toét",
+]
+
+
+def negative_hits(text: str, words: List[str]) -> List[str]:
+    low = (text or "").lower()
+    return [w for w in words if re.search(rf"(?<!\w){re.escape(w)}(?!\w)", low)]
+
+
+def llm_is_negative(item: Dict[str, Any]) -> Optional[bool]:
+    """Optional context check with Gemini's free tier (GEMINI_API_KEY). None when unavailable."""
+    key = os.environ.get("GEMINI_API_KEY", "").strip()
+    if not key:
+        return None
+    text = str(item.get("text") or "")[:1500]
+    comments = "\n".join("- " + str(c.get("text") or "")[:200] for c in (item.get("top_comments") or [])[:5])
+    prompt = ("Bạn kiểm duyệt nội dung cho kênh TikTok tích cực dành cho người trẻ. Bài Threads và bình luận:\n"
+              f"{text}\n{comments}\n\n"
+              "Nội dung này có TIÊU CỰC không (than thở tuyệt vọng, công kích, miệt thị, thù ghét, bạo lực, tự hại, "
+              "phản bội cay nghiệt, bóc phốt, chê ngoại hình, mỉa mai cay độc)? Trêu đùa nhẹ nhàng, hài hước, ấm áp "
+              "thì KHÔNG tiêu cực. Chỉ trả lời một từ: TIEU_CUC hoặc OK.")
+    model = os.environ.get("GEMINI_MODEL", "gemini-flash-latest")
+    try:
+        resp = requests.post(
+            f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+            params={"key": key}, json={"contents": [{"parts": [{"text": prompt}]}]}, timeout=40)
+        resp.raise_for_status()
+        out = resp.json()["candidates"][0]["content"]["parts"][0]["text"].upper()
+        return "TIEU_CUC" in out or "TIÊU CỰC" in out
+    except Exception as exc:
+        log(f"gemini check skipped: {type(exc).__name__}")
+        return None
+
+
+def negativity_reason(item: Dict[str, Any], cfg: Dict[str, Any]) -> str:
+    """'' when the post is positive enough, else why it was dropped."""
+    words = DEFAULT_NEGATIVE + [str(w).lower() for w in cfg.get("negative_words") or []]
+    hits = negative_hits(str(item.get("text") or item.get("title") or ""), words)
+    if hits:
+        return "bài gốc: " + ", ".join(hits[:3])
+    bad_cmts = [c for c in item.get("top_comments") or [] if negative_hits(str(c.get("text") or ""), words)]
+    if len(bad_cmts) >= 2:
+        return f"{len(bad_cmts)} bình luận tiêu cực"
+    if llm_is_negative(item):
+        return "Gemini đánh giá tiêu cực"
+    return ""
+
+
 # ---------------------------------------------------------------- helpers
 def load_json(path: Path, default: Any) -> Any:
     try:
@@ -193,6 +252,10 @@ def research(cfg: Dict[str, Any]) -> List[Dict[str, Any]]:
             continue
         for item in report.get("items") or []:
             if not item.get("url") or not is_safe(item, unsafe):
+                continue
+            why = negativity_reason(item, cfg)
+            if why:
+                log(f"skip negative {item['url']}: {why}")
                 continue
             item["_topic"] = topic
             item["trend_score"] = float(item.get("trend_score") or 0) * (1 + funny_score(item))
@@ -677,10 +740,36 @@ def cmd_channels() -> None:
         print(f"{c.get('service')}: {c.get('name')} (id {c.get('id')})")
 
 
+def cmd_filter_report() -> None:
+    """Show which of today's scanned posts the negativity filter keeps or drops (nothing is sent)."""
+    cfg = bot_config()
+    report = load_json(DEFAULT_DONE_FILE.parent / "threads_trends.json", {})
+    items = list(report.get("items") or [])
+    if not items:
+        for topic in cfg["topics"]:
+            own = [str(k) for k in (cfg.get("topic_keywords") or {}).get(topic, [])]
+            try:
+                items += [dict(i, _topic=topic) for i in research_threads_trends(
+                    topic=topic, custom_keywords=own or None, exclusive_custom=bool(own), limit=6,
+                    min_likes=80, min_replies=20, vietnamese_only=True, done_file=Path("/tmp/none.json"),
+                    headless=True, storage_state=None).get("items") or []]
+            except Exception as exc:
+                log(f"research {topic} failed: {exc}")
+    extra = os.environ.get("FILTER_URLS", "")
+    for it in items:
+        why = negativity_reason(it, cfg)
+        mark = "LOẠI" if why else "GIỮ "
+        print(f"FILTER {mark} [{it.get('_topic','')}] {it.get('url')} :: {str(it.get('text') or '')[:120]!r}"
+              + (f" -> {why}" if why else ""))
+    _ = extra
+
+
 def main() -> None:
     cmd = sys.argv[1] if len(sys.argv) > 1 else "run"
     if cmd == "channels":
         return cmd_channels()
+    if cmd == "filter-report":
+        return cmd_filter_report()
     cfg, state, tg = bot_config(), load_json(STATE_FILE, {}), client()
     cmd_poll(cfg, state, tg)      # handle taps first so a reject never misses its cutoff
     cmd_daily(cfg, state, tg)
