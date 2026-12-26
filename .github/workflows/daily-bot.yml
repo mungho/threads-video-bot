@@ -8,7 +8,7 @@ name: Bot hằng ngày (tự làm video, gửi Telegram, tự đăng)
 # Lượt không có việc gì dừng sau vài giây.
 on:
   schedule:
-    - cron: "0,30 10-18 * * *"   # 17:00 tới 01:30 giờ VN (UTC+7)
+    - cron: "*/15 0-14 * * *"   # 07:00 tới 21:45 giờ VN (UTC+7), mỗi 15 phút
   workflow_dispatch:
     inputs:
       force_daily:
@@ -99,10 +99,11 @@ jobs:
           FB_PAGE_ID: ${{ secrets.FB_PAGE_ID }}
           FB_PAGE_ACCESS_TOKEN: ${{ secrets.FB_PAGE_ACCESS_TOKEN }}
           TIKTOK_STORAGE_STATE_JSON: ${{ secrets.TIKTOK_STORAGE_STATE_JSON }}
+          BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY }}
           FORCE_DAILY: ${{ inputs.force_daily && 'true' || 'false' }}
         run: |
           python ci/write_config.py
-          python ci/pipeline.py daily
+          python ci/pipeline.py
           # never leave credentials on disk for later steps/caches
           rm -f threads_auto.json threads_tiktok_auth.json video_creation/data/youtube_token.json video_creation/data/youtube_client_secret.json
 

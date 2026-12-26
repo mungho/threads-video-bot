@@ -1,11 +1,12 @@
 {
-  "topic": "tam_su",
-  "keywords": [],
-  "keywords_only": false,
-  "videos_per_day": 3,
-  "daily_time": "17:00",
-  "wait_hours": 3,
+  "topics": ["tinh_yeu", "cong_so", "gen_z", "tam_su", "goc_nhin"],
+  "extra_keywords": [],
+  "daily_time": "07:00",
+  "publish_slots": ["11:30", "17:30", "20:30"],
+  "review_minutes": 30,
   "platforms": [],
-  "candidates": 10,
-  "max_replacements_per_day": 3
+  "publisher": "buffer",
+  "candidates_per_topic": 5,
+  "max_replacements_per_day": 3,
+  "unsafe_words": []
 }

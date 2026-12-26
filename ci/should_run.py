@@ -40,11 +40,11 @@ def main() -> None:
         return out(False, "TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID secret is missing")
     state, cfg = load(STATE), load(CONFIG)
     now = datetime.now()
-    hh, mm = (str(cfg.get("daily_time", "17:00")).split(":") + ["0"])[:2]
+    hh, mm = (str(cfg.get("daily_time", "07:00")).split(":") + ["0"])[:2]
     if state.get("daily_done") != now.strftime("%Y-%m-%d") and (now.hour, now.minute) >= (int(hh), int(mm)):
         return out(True, "daily batch is due")
     for entry in (state.get("queue") or {}).values():
-        if entry.get("status") == "pending" and time.time() >= int(entry.get("deadline") or 0):
+        if entry.get("status") == "pending" and time.time() >= int(entry.get("cutoff") or 0):
             return out(True, "a video passed its auto-publish time")
     url = f"https://api.telegram.org/bot{token}/getUpdates?timeout=0&limit=1"
     if isinstance(state.get("tg_offset"), int):

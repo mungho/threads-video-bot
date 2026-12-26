@@ -1,28 +1,38 @@
 """Daily auto pipeline for GitHub Actions.
 
-daily : research the configured topic, pick the best N posts, render them and send
-        each video to Telegram with "✅ Đăng ngay" / "❌ Từ chối" buttons.
-poll  : read button taps. Approve -> publish now. Reject -> drop it and render the
-        next best post instead. No answer after `wait_hours` -> publish anyway.
+Morning (daily_time): research every topic in bot_config.json, drop unsafe posts,
+pick the best posts (one per publish slot), render them and send each video to
+Telegram with "✅ Duyệt" / "❌ Từ chối" buttons and its planned publish time.
 
-Settings live in bot_config.json (topic, count, timing, platforms).
-State lives in video_creation/data/ci_state.json, kept in the Actions cache
-(never committed). Secrets only come from environment variables.
+Every run after that:
+- ❌ before the review cutoff (slot - review_minutes): drop it, render the next
+  best post for the same slot and send it for review.
+- ✅ or no answer by the cutoff: schedule it for the slot time on each platform.
+
+Publishing goes through Buffer (one API key, posts scheduled at the exact slot
+time, so GitHub run delays do not matter) or the repo's own uploaders.
+
+State: video_creation/data/ci_state.json, kept in the Actions cache (never
+committed). Secrets only come from environment variables.
 """
 from __future__ import annotations
 
+import base64
 import json
 import os
+import re
 import sys
 import time
 import traceback
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 os.chdir(ROOT)
+
+import requests  # noqa: E402
 
 from threads.telegram_bot import (  # noqa: E402
     DEFAULT_AUTO_CONFIG_PATH,
@@ -35,6 +45,15 @@ from threads.trend_agent import DEFAULT_DONE_FILE, research_threads_trends  # no
 BOT_CONFIG = ROOT / "bot_config.json"
 STATE_FILE = ROOT / "video_creation/data/ci_state.json"
 WORK_DIR = ROOT / "results/threads"
+
+DEFAULT_UNSAFE = [
+    # politics / anti-state / illegal: never pick these
+    "chính trị", "chính quyền", "nhà nước", "đảng", "đảng viên", "cộng sản", "phản động", "biểu tình",
+    "chống phá", "tổng bí thư", "chủ tịch nước", "thủ tướng", "quốc hội", "bầu cử", "dân chủ", "nhân quyền",
+    "đa đảng", "việt tân", "cờ vàng", "biển đông", "đường lưỡi bò", "tham nhũng",
+    "ma tuý", "ma túy", "cần sa", "cờ bạc", "cá độ", "lô đề", "vay nóng", "tín dụng đen", "lừa đảo",
+    "súng", "mại dâm", "khiêu dâm", "tự tử", "tự sát",
+]
 
 
 # ---------------------------------------------------------------- helpers
@@ -52,14 +71,16 @@ def save_state(state: Dict[str, Any]) -> None:
 
 def bot_config() -> Dict[str, Any]:
     cfg = load_json(BOT_CONFIG, {})
-    cfg.setdefault("topic", "tam_su")
-    cfg.setdefault("keywords", [])
-    cfg.setdefault("videos_per_day", 3)
-    cfg.setdefault("daily_time", "17:00")
-    cfg.setdefault("wait_hours", 3)
+    cfg.setdefault("topics", ["tinh_yeu", "cong_so", "gen_z", "tam_su"])
+    cfg.setdefault("extra_keywords", [])
+    cfg.setdefault("daily_time", "07:00")
+    cfg.setdefault("publish_slots", ["11:30", "17:30", "20:30"])
+    cfg.setdefault("review_minutes", 30)
     cfg.setdefault("platforms", [])
-    cfg.setdefault("candidates", 10)
+    cfg.setdefault("publisher", "buffer")
+    cfg.setdefault("candidates_per_topic", 5)
     cfg.setdefault("max_replacements_per_day", 3)
+    cfg.setdefault("unsafe_words", [])
     return cfg
 
 
@@ -71,8 +92,22 @@ def today() -> str:
     return datetime.now().strftime("%Y-%m-%d")
 
 
+def slot_ts(hhmm: str, day: Optional[str] = None) -> int:
+    d = datetime.strptime(day or today(), "%Y-%m-%d")
+    hh, mm = (str(hhmm).split(":") + ["0"])[:2]
+    return int(d.replace(hour=int(hh), minute=int(mm)).timestamp())
+
+
+def hm(ts: int) -> str:
+    return datetime.fromtimestamp(ts).strftime("%H:%M")
+
+
 def log(msg: str) -> None:
     print(f"[pipeline] {msg}", flush=True)
+
+
+def esc(text: str) -> str:
+    return (text or "").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
 def client() -> TelegramBotClient:
@@ -89,75 +124,104 @@ def chat_id() -> str:
     return cid
 
 
-def esc(text: str) -> str:
-    return (text or "").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+# ---------------------------------------------------------------- research
+def is_safe(item: Dict[str, Any], words: List[str]) -> bool:
+    blob = " ".join([
+        str(item.get("text") or item.get("title") or ""),
+        " ".join(str(c.get("text") or "") for c in item.get("top_comments") or []),
+    ]).lower()
+    return not any(re.search(rf"(?<!\w){re.escape(w)}(?!\w)", blob) for w in words)
 
 
-# ---------------------------------------------------------------- research + render
 def research(cfg: Dict[str, Any]) -> List[Dict[str, Any]]:
     auto = load_json(DEFAULT_AUTO_CONFIG_PATH, {})
-    report = research_threads_trends(
-        topic=str(cfg["topic"]),
-        custom_keywords=[str(k) for k in cfg.get("keywords") or [] if str(k).strip()] or None,
-        exclusive_custom=bool(cfg.get("keywords_only", False)),
-        limit=int(cfg["candidates"]),
-        min_likes=int(auto.get("min_likes", 80)),
-        min_replies=int(auto.get("min_replies", 10)),
-        blocked_words=[str(w) for w in auto.get("blocked_words", [])],
-        vietnamese_only=True,
-        done_file=DEFAULT_DONE_FILE,
-        headless=True,
-        storage_state=None,
-    )
-    items = [i for i in report.get("items") or [] if i.get("url")]
-    log(f"research: {report.get('total_scanned', 0)} scanned, {len(items)} candidates")
-    return items
+    unsafe = [w.lower() for w in DEFAULT_UNSAFE + list(cfg.get("unsafe_words") or [])]
+    pool: Dict[str, Dict[str, Any]] = {}
+    for topic in cfg["topics"]:
+        try:
+            report = research_threads_trends(
+                topic=str(topic),
+                custom_keywords=[str(k) for k in cfg.get("extra_keywords") or [] if str(k).strip()] or None,
+                limit=int(cfg["candidates_per_topic"]),
+                min_likes=int(auto.get("min_likes", 80)),
+                min_replies=int(auto.get("min_replies", 10)),
+                blocked_words=[str(w) for w in auto.get("blocked_words", [])] + unsafe,
+                vietnamese_only=True,
+                done_file=DEFAULT_DONE_FILE,
+                headless=True,
+                storage_state=None,
+            )
+        except Exception as exc:
+            log(f"research {topic} failed: {exc}")
+            continue
+        for item in report.get("items") or []:
+            if not item.get("url") or not is_safe(item, unsafe):
+                continue
+            item["_topic"] = topic
+            old = pool.get(item["url"])
+            if not old or item.get("trend_score", 0) > old.get("trend_score", 0):
+                pool[item["url"]] = item
+        log(f"research {topic}: {len(report.get('items') or [])} items")
+    items = sorted(pool.values(), key=lambda i: (-float(i.get("trend_score") or 0), -int(i.get("likes") or 0)))
+    # Put the best post of each topic first so one day's videos cover different topics.
+    first, rest, seen = [], [], set()
+    for it in items:
+        (rest if it["_topic"] in seen else first).append(it)
+        seen.add(it["_topic"])
+    ordered = first + rest
+    log(f"research total: {len(ordered)} safe candidates")
+    return ordered
 
 
-def render_and_send(item: Dict[str, Any], cfg: Dict[str, Any], state: Dict[str, Any], tg: TelegramBotClient) -> bool:
+# ---------------------------------------------------------------- render + review
+def keyboard(key: str) -> str:
+    return json.dumps({"inline_keyboard": [[
+        {"text": "✅ Duyệt", "callback_data": f"ok:{key}"[:64]},
+        {"text": "❌ Từ chối, làm bài khác", "callback_data": f"no:{key}"[:64]},
+    ]]})
+
+
+def render_and_send(item: Dict[str, Any], slot: str, cfg: Dict[str, Any], state: Dict[str, Any],
+                    tg: TelegramBotClient) -> bool:
     url = item["url"]
-    log(f"render {url}")
+    log(f"render {url} for {slot}")
     try:
-        threads_obj, mp4 = render_video_from_config(url, topic=str(cfg["topic"]), headless=True)
+        threads_obj, mp4 = render_video_from_config(url, topic=str(item.get("_topic") or ""), headless=True)
     except Exception as exc:
         log(f"render failed: {exc}")
         traceback.print_exc()
         return False
-    comments = threads_obj.get("comments") or []
     kit = build_social_post_kit(
         title=str(threads_obj.get("thread_title") or ""),
-        topic=str(cfg["topic"]),
+        topic=str(item.get("_topic") or "all"),
         author=str(threads_obj.get("thread_author") or ""),
-        top_comments=comments,
+        top_comments=threads_obj.get("comments") or [],
     )
     key = str(threads_obj.get("thread_id") or item.get("post_id") or Path(mp4).stem)
-    deadline = now_ts() + int(float(cfg["wait_hours"]) * 3600)
-    platforms = ", ".join(cfg.get("platforms") or []) or "chưa cấu hình nền tảng"
+    publish_at = max(slot_ts(slot), now_ts() + 15 * 60)
+    cutoff = publish_at - int(cfg["review_minutes"]) * 60
+    platforms = ", ".join(cfg.get("platforms") or []) or "chưa bật nền tảng nào"
     caption = (
         f"🎬 <b>{esc(kit['youtube_title'])[:180]}</b>\n"
-        f"@{esc(str(threads_obj.get('thread_author') or ''))} · {item.get('likes', 0):,} tim · {item.get('replies', 0):,} cmt\n"
+        f"Chủ đề: {esc(str(item.get('_topic')))} · @{esc(str(threads_obj.get('thread_author') or ''))} · "
+        f"{int(item.get('likes') or 0):,} tim · {int(item.get('replies') or 0):,} cmt\n"
         f"{esc(url)}\n\n"
-        f"Không bấm gì thì bot tự đăng lúc {datetime.fromtimestamp(deadline).strftime('%H:%M')} ({esc(platforms)})."
+        f"🕒 Đăng lúc <b>{hm(publish_at)}</b> lên {esc(platforms)}. "
+        f"Muốn bỏ thì bấm ❌ trước {hm(cutoff)}, không bấm gì là bot tự đăng."
     )
     msg = tg.send_video(chat_id(), Path(mp4), caption=caption[:1000])
+    tg._post("editMessageReplyMarkup", data={
+        "chat_id": chat_id(), "message_id": msg.get("message_id"), "reply_markup": keyboard(key)})
     video = (msg or {}).get("video") or (msg or {}).get("document") or {}
-    tg._post(
-        "editMessageReplyMarkup",
-        data={
-            "chat_id": chat_id(),
-            "message_id": msg.get("message_id"),
-            "reply_markup": json.dumps({"inline_keyboard": [[
-                {"text": "✅ Đăng ngay", "callback_data": f"ok:{key}"[:64]},
-                {"text": "❌ Từ chối, làm bài khác", "callback_data": f"no:{key}"[:64]},
-            ]]}),
-        },
-    )
     state.setdefault("queue", {})[key] = {
         "status": "pending",
         "url": url,
+        "topic": item.get("_topic"),
+        "slot": slot,
         "day": today(),
         "sent_at": now_ts(),
-        "deadline": deadline,
+        "publish_at": publish_at,
+        "cutoff": cutoff,
         "message_id": msg.get("message_id"),
         "file_id": video.get("file_id"),
         "local_path": str(mp4),
@@ -166,24 +230,22 @@ def render_and_send(item: Dict[str, Any], cfg: Dict[str, Any], state: Dict[str, 
             "tiktok_caption", "facebook_caption", "facebook_hashtags", "pinned_comment")},
     }
     save_state(state)
-    log(f"sent {key}, auto-publish at {deadline}")
+    log(f"sent {key}: publish {hm(publish_at)}, cutoff {hm(cutoff)}")
     return True
 
 
-def render_next(cfg: Dict[str, Any], state: Dict[str, Any], tg: TelegramBotClient, need: int) -> int:
-    """Render up to `need` videos from today's remaining candidates."""
-    made = 0
+def fill_slot(slot: str, cfg: Dict[str, Any], state: Dict[str, Any], tg: TelegramBotClient) -> bool:
     pool: List[Dict[str, Any]] = state.get("candidates", [])
     used = {q["url"] for q in state.get("queue", {}).values()} | set(state.get("tried_urls", []))
-    while made < need and pool:
+    while pool:
         item = pool.pop(0)
         if item["url"] in used:
             continue
         state.setdefault("tried_urls", []).append(item["url"])
-        if render_and_send(item, cfg, state, tg):
-            made += 1
         save_state(state)
-    return made
+        if render_and_send(item, slot, cfg, state, tg):
+            return True
+    return False
 
 
 # ---------------------------------------------------------------- publishing
@@ -198,9 +260,7 @@ def get_mp4(entry: Dict[str, Any], tg: TelegramBotClient) -> Optional[Path]:
     file_path = (info or {}).get("file_path")
     if not file_path:
         return None
-    import requests
-
-    resp = requests.get(f"https://api.telegram.org/file/bot{tg.bot_token}/{file_path}", timeout=120)
+    resp = requests.get(f"https://api.telegram.org/file/bot{tg.bot_token}/{file_path}", timeout=180)
     resp.raise_for_status()
     WORK_DIR.mkdir(parents=True, exist_ok=True)
     out = WORK_DIR / f"publish_{Path(file_path).name}"
@@ -208,116 +268,196 @@ def get_mp4(entry: Dict[str, Any], tg: TelegramBotClient) -> Optional[Path]:
     return out
 
 
+class Buffer:
+    API = "https://api.buffer.com"
+    UPLOAD = "https://uploads.buffer.com/uploads"
+
+    def __init__(self, key: str) -> None:
+        self.h = {"Authorization": f"Bearer {key}"}
+        self._org: Optional[str] = None
+        self._channels: Optional[List[Dict[str, Any]]] = None
+
+    def gql(self, query: str, variables: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        r = requests.post(self.API, json={"query": query, "variables": variables or {}},
+                          headers={**self.h, "Content-Type": "application/json"}, timeout=60)
+        r.raise_for_status()
+        data = r.json()
+        if data.get("errors"):
+            raise RuntimeError(f"Buffer: {data['errors'][0].get('message')}")
+        return data["data"]
+
+    def org(self) -> str:
+        if not self._org:
+            self._org = os.environ.get("BUFFER_ORG_ID", "").strip() or \
+                self.gql("query { account { organizations { id } } }")["account"]["organizations"][0]["id"]
+        return self._org
+
+    def channels(self) -> List[Dict[str, Any]]:
+        if self._channels is None:
+            q = "query($o: OrganizationId!) { channels(input: {organizationId: $o}) { id service name } }"
+            self._channels = self.gql(q, {"o": self.org()})["channels"]
+        return self._channels
+
+    def upload(self, path: Path) -> str:
+        meta = ",".join(f"{k} {base64.b64encode(v.encode()).decode()}" for k, v in
+                        {"filename": path.name, "organizationId": self.org()}.items())
+        data = path.read_bytes()
+        r = requests.post(self.UPLOAD, data=data, timeout=300, headers={
+            **self.h, "Tus-Resumable": "1.0.0", "Content-Type": "application/offset+octet-stream",
+            "Upload-Length": str(len(data)), "Upload-Metadata": meta})
+        r.raise_for_status()
+        asset = r.json()
+        wait = 5
+        while asset.get("status") == "processing":
+            time.sleep(wait)
+            wait = min(wait * 2, 60)
+            q = ("query($o: OrganizationId!, $ids: [AssetId!]!) { assets(input: {organizationId: $o, ids: $ids}) "
+                 "{ edges { node { id status } } } }")
+            edges = self.gql(q, {"o": self.org(), "ids": [asset["id"]]})["assets"]["edges"]
+            asset["status"] = edges[0]["node"]["status"] if edges else "failed"
+        if asset.get("status") != "ready":
+            raise RuntimeError(f"Buffer upload status {asset.get('status')}")
+        return asset["id"]
+
+    def post(self, service: str, asset_id: str, text: str, due: int, meta: Dict[str, Any]) -> str:
+        chans = [c for c in self.channels() if str(c.get("service", "")).lower() == service]
+        if not chans:
+            raise RuntimeError(f"chưa nối kênh {service} trong Buffer")
+        q = ("mutation($i: CreatePostInput!) { createPost(input: $i) { ... on PostActionSuccess { post { id } } "
+             "... on MutationError { message } } }")
+        due = max(due, now_ts() + 120)
+        inp = {
+            "channelId": chans[0]["id"], "text": text, "schedulingType": "automatic",
+            "mode": "customScheduled",
+            "dueAt": datetime.fromtimestamp(due, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z"),
+            "assets": [{"video": {"id": asset_id}}],
+        }
+        if meta:
+            inp["metadata"] = meta
+        res = self.gql(q, {"i": inp})["createPost"]
+        if res.get("message"):
+            raise RuntimeError(res["message"])
+        return f"{chans[0].get('name') or service} ({service}) lúc {hm(due)}"
+
+
+def publish_buffer(entry: Dict[str, Any], mp4: Path, platforms: List[str]) -> List[str]:
+    key = os.environ.get("BUFFER_API_KEY", "").strip()
+    if not key:
+        return ["thiếu secret BUFFER_API_KEY"]
+    kit, due, out = entry.get("kit") or {}, int(entry["publish_at"]), []
+    buf = Buffer(key)
+    try:
+        asset = buf.upload(mp4)
+    except Exception as exc:
+        return [f"❌ tải video lên Buffer lỗi: {str(exc)[:200]}"]
+    for p in platforms:
+        try:
+            if p == "youtube":
+                where = buf.post("youtube", asset, kit.get("youtube_description") or "", due, {"youtube": {
+                    "title": (kit.get("youtube_title") or mp4.stem)[:100], "categoryId": "22",
+                    "madeForKids": False, "type": "short"}})
+            elif p == "tiktok":
+                where = buf.post("tiktok", asset, kit.get("tiktok_caption") or "", due, {})
+            elif p == "facebook":
+                where = buf.post("facebook", asset, kit.get("facebook_caption") or "", due,
+                                 {"facebook": {"type": "reel"}})
+            else:
+                raise RuntimeError("chưa hỗ trợ")
+            out.append(f"✅ {where}")
+        except Exception as exc:
+            out.append(f"❌ {p}: {str(exc)[:200]}")
+    return out
+
+
+def publish_native(entry: Dict[str, Any], mp4: Path, platforms: List[str]) -> List[str]:
+    kit, out = entry.get("kit") or {}, []
+    for p in platforms:
+        try:
+            if p == "youtube":
+                from threads.youtube_uploader import upload_video_to_youtube
+
+                upload_video_to_youtube(
+                    mp4_path=mp4, title=kit.get("youtube_title") or mp4.stem,
+                    description=kit.get("youtube_description") or "",
+                    tags=[t.strip() for t in str(kit.get("youtube_tags_csv") or "").split(",") if t.strip()],
+                    privacy_mode="public", wait_thumbnail_processing=False)
+            elif p == "facebook":
+                from threads.facebook_uploader import upload_facebook_reel
+
+                upload_facebook_reel(video_path=mp4, caption=kit.get("facebook_caption") or "",
+                                     tags=kit.get("facebook_hashtags") or [], privacy_mode="public")
+            elif p == "tiktok":
+                from threads.tiktok_uploader import upload_tiktok_video
+
+                auth = Path("threads_tiktok_auth.json")
+                raw = os.environ.get("TIKTOK_STORAGE_STATE_JSON", "").strip()
+                if raw:
+                    auth.write_text(raw, encoding="utf-8")
+                try:
+                    upload_tiktok_video(video_path=mp4, caption=kit.get("tiktok_caption") or "",
+                                        privacy_mode="public", auth_file=auth, headless=True)
+                finally:
+                    auth.unlink(missing_ok=True)
+            else:
+                raise RuntimeError("chưa hỗ trợ")
+            out.append(f"✅ {p}")
+        except Exception as exc:
+            out.append(f"❌ {p}: {str(exc)[:200]}")
+    return out
+
+
 def publish(key: str, entry: Dict[str, Any], cfg: Dict[str, Any], tg: TelegramBotClient, why: str) -> None:
     platforms = [p.strip().lower() for p in cfg.get("platforms") or [] if p.strip()]
-    kit = entry.get("kit") or {}
-    results: List[str] = []
     if not platforms:
-        results.append("chưa bật nền tảng nào trong bot_config.json nên chưa đăng")
+        results = ["chưa bật nền tảng nào trong bot_config.json nên chưa đăng"]
     else:
         mp4 = get_mp4(entry, tg)
         if not mp4:
-            results.append("không lấy lại được file video")
-            platforms = []
-        for p in platforms:
-            try:
-                if p == "youtube":
-                    from threads.youtube_uploader import upload_video_to_youtube
-
-                    r = upload_video_to_youtube(
-                        mp4_path=mp4,
-                        title=kit.get("youtube_title") or mp4.stem,
-                        description=kit.get("youtube_description") or "",
-                        tags=[t.strip() for t in str(kit.get("youtube_tags_csv") or "").split(",") if t.strip()],
-                        privacy_mode="public",
-                        wait_thumbnail_processing=False,
-                    )
-                    results.append(f"YouTube ✅ {r.get('url') or r.get('video_id') or ''}")
-                elif p == "facebook":
-                    from threads.facebook_uploader import upload_facebook_reel
-
-                    r = upload_facebook_reel(
-                        video_path=mp4,
-                        caption=kit.get("facebook_caption") or "",
-                        tags=kit.get("facebook_hashtags") or [],
-                        privacy_mode="public",
-                    )
-                    results.append(f"Facebook ✅ {r.get('url') or r.get('video_id') or ''}")
-                elif p == "tiktok":
-                    from threads.tiktok_uploader import upload_tiktok_video
-
-                    auth = Path("threads_tiktok_auth.json")
-                    raw = os.environ.get("TIKTOK_STORAGE_STATE_JSON", "").strip()
-                    if raw:
-                        auth.write_text(raw, encoding="utf-8")
-                    try:
-                        r = upload_tiktok_video(
-                            video_path=mp4,
-                            caption=kit.get("tiktok_caption") or "",
-                            privacy_mode="public",
-                            auth_file=auth,
-                            headless=True,
-                        )
-                    finally:
-                        auth.unlink(missing_ok=True)
-                    results.append(f"TikTok ✅ {r.get('url') or r.get('status') or ''}")
-                else:
-                    results.append(f"{p}: chưa hỗ trợ")
-            except Exception as exc:
-                results.append(f"{p} ❌ {str(exc)[:200]}")
-                log(f"publish {p} failed: {exc}")
-    entry["status"] = "published"
-    entry["published_at"] = now_ts()
+            results = ["không lấy lại được file video"]
+        elif cfg.get("publisher") == "native":
+            results = publish_native(entry, mp4, platforms)
+        else:
+            results = publish_buffer(entry, mp4, platforms)
+    entry["status"] = "scheduled"
     entry["publish_result"] = results
-    tg.send_message(
-        chat_id(),
-        f"📤 {'Đã duyệt' if why == 'approved' else 'Hết thời gian chờ, tự đăng'}: {esc(kit.get('youtube_title') or key)[:150]}\n"
-        + "\n".join(f"• {esc(r)}" for r in results),
-    )
+    title = (entry.get("kit") or {}).get("youtube_title") or key
+    head = "📤 Bạn đã duyệt" if why == "approved" else "📤 Không có phản hồi, bot tự lên lịch"
+    tg.send_message(chat_id(), f"{head}: {esc(title)[:150]}\n" + "\n".join(f"• {esc(r)}" for r in results))
+    log(f"published {key}: {results}")
 
 
 # ---------------------------------------------------------------- commands
-def cmd_daily() -> None:
-    cfg = bot_config()
-    state = load_json(STATE_FILE, {})
+def cmd_daily(cfg: Dict[str, Any], state: Dict[str, Any], tg: TelegramBotClient) -> None:
     if state.get("daily_done") == today():
-        log("daily already done today")
         return
-    hh, mm = (str(cfg["daily_time"]).split(":") + ["0"])[:2]
-    now = datetime.now()
-    if (now.hour, now.minute) < (int(hh), int(mm)) and os.environ.get("FORCE_DAILY") != "true":
-        log(f"before daily_time {cfg['daily_time']}, skipping daily")
+    if now_ts() < slot_ts(cfg["daily_time"]) and os.environ.get("FORCE_DAILY") != "true":
+        log(f"before daily_time {cfg['daily_time']}")
         return
-    tg = client()
-    items = research(cfg)
-    if not items:
-        tg.send_message(chat_id(), f"⚠️ Hôm nay không tìm được bài nào cho chủ đề {esc(cfg['topic'])}.")
-        state["daily_done"] = today()
-        save_state(state)
-        return
-    state["candidates"] = items
+    review = int(cfg["review_minutes"]) * 60
+    slots = [s for s in cfg["publish_slots"] if slot_ts(s) - review > now_ts() + 20 * 60]
+    if not slots:  # started late (manual run / delay): still make one video
+        slots = list(cfg["publish_slots"])[-1:]
+    state["candidates"] = research(cfg)
     state["tried_urls"] = []
     state["replacements_today"] = 0
     save_state(state)
-    made = render_next(cfg, state, tg, int(cfg["videos_per_day"]))
+    if not state["candidates"]:
+        tg.send_message(chat_id(), "⚠️ Hôm nay không tìm được bài nào phù hợp.")
+    made = sum(1 for s in slots if fill_slot(s, cfg, state, tg))
     state["daily_done"] = today()
     save_state(state)
     tg.send_message(
         chat_id(),
-        f"✅ Đã dựng {made}/{cfg['videos_per_day']} video chủ đề <b>{esc(cfg['topic'])}</b>. "
-        f"Bấm ❌ để từ chối video nào, không bấm thì sau {cfg['wait_hours']} giờ bot tự đăng.",
+        f"✅ Đã dựng {made}/{len(slots)} video hôm nay, giờ đăng: {', '.join(slots)}. "
+        f"Bấm ❌ ở video bạn muốn bỏ (trước giờ đăng {cfg['review_minutes']} phút), bot sẽ làm bài khác thay.",
     )
 
 
-def cmd_poll() -> None:
-    cfg = bot_config()
-    state = load_json(STATE_FILE, {})
-    tg = client()
+def cmd_poll(cfg: Dict[str, Any], state: Dict[str, Any], tg: TelegramBotClient) -> None:
     queue: Dict[str, Dict[str, Any]] = state.setdefault("queue", {})
-    offset = state.get("tg_offset")
-    updates = tg.get_updates(offset=offset, long_poll_timeout=0)
-    for upd in updates:
+    for upd in tg.get_updates(offset=state.get("tg_offset"), long_poll_timeout=0):
         state["tg_offset"] = int(upd["update_id"]) + 1
+        save_state(state)
         cb = upd.get("callback_query") or {}
         from_id = str(((cb.get("message") or {}).get("chat") or {}).get("id") or "")
         data = str(cb.get("data") or "")
@@ -330,40 +470,48 @@ def cmd_poll() -> None:
         except Exception:
             pass
         if not entry or entry.get("status") != "pending":
+            if entry and entry.get("status") == "scheduled":
+                tg.send_message(chat_id(), "ℹ️ Video này đã được lên lịch đăng rồi, không đổi được nữa.")
             continue
         if action == "ok":
             publish(key, entry, cfg, tg, "approved")
         elif action == "no":
             entry["status"] = "rejected"
-            entry["rejected_at"] = now_ts()
-            tg.send_message(chat_id(), "❌ Đã bỏ video này, mình sẽ làm bài khác thay thế.")
-            if state.get("replacements_today", 0) < int(cfg["max_replacements_per_day"]):
-                state["replacements_today"] = state.get("replacements_today", 0) + 1
-                save_state(state)
-                if render_next(cfg, state, tg, 1) == 0:
-                    tg.send_message(chat_id(), "⚠️ Hết bài dự phòng hôm nay, mai mình làm tiếp.")
+            save_state(state)
+            if state.get("replacements_today", 0) >= int(cfg["max_replacements_per_day"]):
+                tg.send_message(chat_id(), "❌ Đã bỏ. Hôm nay đã làm lại đủ số lần nên khung giờ này để trống.")
             else:
-                tg.send_message(chat_id(), "⚠️ Đã đạt giới hạn làm lại trong ngày.")
+                state["replacements_today"] = state.get("replacements_today", 0) + 1
+                tg.send_message(chat_id(), f"❌ Đã bỏ, mình làm bài khác cho khung {entry['slot']}.")
+                if not fill_slot(entry["slot"], cfg, state, tg):
+                    tg.send_message(chat_id(), "⚠️ Hết bài dự phòng hôm nay.")
         save_state(state)
     for key, entry in list(queue.items()):
-        if entry.get("status") == "pending" and now_ts() >= int(entry.get("deadline") or 0):
+        if entry.get("status") == "pending" and now_ts() >= int(entry.get("cutoff") or 0):
             publish(key, entry, cfg, tg, "timeout")
             save_state(state)
-    # keep state small: drop finished entries older than 7 days
     week_ago = now_ts() - 7 * 86400
-    state["queue"] = {k: v for k, v in queue.items() if v.get("status") == "pending" or int(v.get("sent_at") or 0) > week_ago}
+    state["queue"] = {k: v for k, v in queue.items()
+                      if v.get("status") == "pending" or int(v.get("sent_at") or 0) > week_ago}
     save_state(state)
 
 
+def cmd_channels() -> None:
+    key = os.environ.get("BUFFER_API_KEY", "").strip()
+    if not key:
+        raise SystemExit("BUFFER_API_KEY secret is missing")
+    for c in Buffer(key).channels():
+        print(f"{c.get('service')}: {c.get('name')}")
+
+
 def main() -> None:
-    cmd = sys.argv[1] if len(sys.argv) > 1 else "poll"
-    if cmd == "daily":
-        cmd_daily()
-        cmd_poll()
-    elif cmd == "poll":
-        cmd_poll()
-    else:
-        raise SystemExit(f"unknown command {cmd}")
+    cmd = sys.argv[1] if len(sys.argv) > 1 else "run"
+    if cmd == "channels":
+        return cmd_channels()
+    cfg, state, tg = bot_config(), load_json(STATE_FILE, {}), client()
+    cmd_poll(cfg, state, tg)      # handle taps first so a reject never misses its cutoff
+    cmd_daily(cfg, state, tg)
+    cmd_poll(cfg, state, tg)
 
 
 if __name__ == "__main__":
