@@ -59,6 +59,9 @@ def main() -> None:
         })
         pages = (data.get("query") or {}).get("pages") or []
         print(f"{query!r}: {len(pages)} results")
+        if not pages:
+            print("  api said:", json.dumps({k: v for k, v in data.items() if k != "query"})[:300])
+        time.sleep(2)
         kept = 0
         for page in pages:
             if kept >= per_query:
@@ -67,7 +70,11 @@ def main() -> None:
             info = (page.get("imageinfo") or [{}])[0]
             meta = info.get("extmetadata") or {}
             lic = (meta.get("LicenseShortName") or {}).get("value", "")
-            if title in seen or not str(info.get("mime", "")).startswith("audio/") or not OK_LICENSE.search(lic):
+            mime = str(info.get("mime", ""))
+            is_audio = mime.startswith("audio/") or (mime == "application/ogg" and not title.lower().endswith(".ogv"))
+            if title in seen or not is_audio or not OK_LICENSE.search(lic):
+                if len(seen) < 3:
+                    print(f"  skip {title}: mime={mime} license={lic!r}")
                 continue
             seen.add(title)
             slug = re.sub(r"[^a-z0-9]+", "_", Path(title.split(":", 1)[-1]).stem.lower()).strip("_")[:60]

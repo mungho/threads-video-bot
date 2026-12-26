@@ -38,12 +38,8 @@ def main() -> None:
         "telegram_allowed_chat_ids": [chat_id] if chat_id else [],
         # Only the owner may use the bot (repo is public).
         "telegram_public_mode": False,
-        "telegram_auto_schedule": True,
-        "telegram_schedule_time": env("BOT_SCHEDULE_TIME", "19:00"),
-        # "trend" = send a list with buttons so the owner picks the posts.
-        "telegram_schedule_mode": "trend",
-        "telegram_topic": env("BOT_TOPIC", "all"),
-        "telegram_limit": int(env("BOT_LIST_LIMIT", "6")),
+        # Scheduling is handled by ci/pipeline.py, not the bot's own loop.
+        "telegram_auto_schedule": False,
         "youtube_auto_upload": False,
     }
     Path("threads_auto.json").write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")

@@ -1,13 +1,20 @@
-name: Bot hằng ngày (Telegram)
+name: Bot hằng ngày (tự làm video, gửi Telegram, tự đăng)
 
-# 19:00 (giờ VN) gửi danh sách bài qua Telegram, bạn bấm "🎬 Tạo Video".
-# Từ 19:30 tới 23:00, cứ 30 phút kiểm tra một lần: có lượt bấm thì dựng và gửi .mp4 về Telegram.
-# Lượt không có việc gì sẽ dừng sau vài giây, không cài thư viện.
+# Theo bot_config.json:
+# - Tới daily_time (mặc định 17:00 giờ VN): research chủ đề, chọn videos_per_day bài hay nhất,
+#   dựng video và gửi từng video qua Telegram kèm nút ✅ Đăng ngay / ❌ Từ chối.
+# - Sau đó cứ 30 phút kiểm tra: ❌ thì làm bài khác thay, ✅ thì đăng ngay,
+#   không bấm gì sau wait_hours giờ thì tự đăng lên các nền tảng trong "platforms".
+# Lượt không có việc gì dừng sau vài giây.
 on:
   schedule:
-    - cron: "0,30 12-15 * * *"   # 19:00–22:30 giờ VN (UTC+7)
-    - cron: "0 16 * * *"         # 23:00 giờ VN
-  workflow_dispatch: {}
+    - cron: "0,30 10-18 * * *"   # 17:00 tới 01:30 giờ VN (UTC+7)
+  workflow_dispatch:
+    inputs:
+      force_daily:
+        description: "Làm lô video hôm nay ngay (bỏ qua giờ hẹn)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -21,29 +28,20 @@ env:
   PYTHONUNBUFFERED: "1"
   PYTHONIOENCODING: utf-8
   FFMPEG_ENCODER: libx264
-  BOT_SCHEDULE_TIME: ${{ vars.BOT_SCHEDULE_TIME || '19:00' }}
-  BOT_TOPIC: ${{ vars.BOT_TOPIC || 'all' }}
-  BOT_LIST_LIMIT: ${{ vars.BOT_LIST_LIMIT || '6' }}
-  BOT_VOICE: ${{ vars.BOT_VOICE || 'vi-VN-HoaiMyNeural' }}
-  BOT_THEME: ${{ vars.BOT_THEME || 'light' }}
-  BOT_BG_PRESET: ${{ vars.BOT_BG_PRESET || 'auto-director' }}
-  BOT_MUSIC: ${{ vars.BOT_MUSIC || 'auto' }}
 
 jobs:
   bot:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
-      # Bot state (last update id, sent list, done posts) lives in the Actions cache,
-      # not in the repo, so it is not published.
+      # Bot state lives in the Actions cache, never in the repo. No tokens are stored in it.
       - name: Khôi phục trạng thái bot
         uses: actions/cache/restore@v4
         with:
           path: |
-            video_creation/data/telegram_state.json
-            video_creation/data/telegram_pending.json
+            video_creation/data/ci_state.json
             video_creation/data/threads_done.json
             video_creation/data/threads_trends.json
           key: bot-state-${{ github.run_id }}
@@ -53,6 +51,7 @@ jobs:
         id: check
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           FORCE_RUN: ${{ github.event_name == 'workflow_dispatch' }}
         run: python3 ci/should_run.py
 
@@ -79,7 +78,15 @@ jobs:
         if: steps.check.outputs.run == 'true'
         run: python -m playwright install --with-deps chromium
 
-      - name: Chạy bot Telegram (4 phút, cộng thời gian dựng)
+      - name: Kho video nền đã tải
+        if: steps.check.outputs.run == 'true'
+        uses: actions/cache@v4
+        with:
+          path: assets/backgrounds/video
+          key: bg-video-${{ github.run_id }}
+          restore-keys: bg-video-
+
+      - name: Chạy bot
         if: steps.check.outputs.run == 'true'
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
@@ -87,18 +94,24 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
           PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
-          BOT_WINDOW_SECONDS: "240"
+          YOUTUBE_CLIENT_SECRET_JSON: ${{ secrets.YOUTUBE_CLIENT_SECRET_JSON }}
+          YOUTUBE_TOKEN_JSON: ${{ secrets.YOUTUBE_TOKEN_JSON }}
+          FB_PAGE_ID: ${{ secrets.FB_PAGE_ID }}
+          FB_PAGE_ACCESS_TOKEN: ${{ secrets.FB_PAGE_ACCESS_TOKEN }}
+          TIKTOK_STORAGE_STATE_JSON: ${{ secrets.TIKTOK_STORAGE_STATE_JSON }}
+          FORCE_DAILY: ${{ inputs.force_daily && 'true' || 'false' }}
         run: |
           python ci/write_config.py
-          python ci/run_bot_window.py
+          python ci/pipeline.py daily
+          # never leave credentials on disk for later steps/caches
+          rm -f threads_auto.json threads_tiktok_auth.json video_creation/data/youtube_token.json video_creation/data/youtube_client_secret.json
 
       - name: Lưu trạng thái bot
         if: always() && steps.check.outputs.run == 'true'
         uses: actions/cache/save@v4
         with:
           path: |
-            video_creation/data/telegram_state.json
-            video_creation/data/telegram_pending.json
+            video_creation/data/ci_state.json
             video_creation/data/threads_done.json
             video_creation/data/threads_trends.json
           key: bot-state-${{ github.run_id }}
