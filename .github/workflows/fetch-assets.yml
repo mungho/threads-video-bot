@@ -39,4 +39,4 @@ jobs:
           git add -f assets/backgrounds/audio assets/backgrounds/video 2>/dev/null || true
           git diff --cached --quiet && echo "Không có gì mới" && exit 0
           git commit -m "Add public-domain/CC0 background music and clips from Wikimedia Commons"
-          git push
+          git pull --rebase origin main && git push
