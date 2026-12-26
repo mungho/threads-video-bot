@@ -88,8 +88,8 @@ jobs:
         uses: actions/cache@v4
         with:
           path: assets/backgrounds/video
-          key: bg-video-${{ github.run_id }}
-          restore-keys: bg-video-
+          key: bg-video-v2-${{ github.run_id }}
+          restore-keys: bg-video-v2-
 
       - name: Chạy bot
         if: steps.check.outputs.run == 'true'
