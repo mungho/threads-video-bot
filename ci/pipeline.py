@@ -844,13 +844,20 @@ def main() -> None:
     wait_until = now_ts() + int(os.environ.get("TEST_WAIT_MINUTES", "0") or 0) * 60
     while now_ts() < wait_until and any(v.get("status") == "pending" for v in state.get("queue", {}).values()):
         time.sleep(30)
-        cmd_poll(cfg, state, tg)
+        try:
+            cmd_poll(cfg, state, tg)
+        except Exception as exc:
+            log(f"poll error (will retry): {type(exc).__name__}")
     # Relay mode: keep polling (and start the daily batch when due) for a while, then hand over to the next run.
     alive_until = now_ts() + int(os.environ.get("STAY_ALIVE_MINUTES", "0") or 0) * 60
     while now_ts() < alive_until:
         time.sleep(60)
-        cmd_poll(cfg, state, tg)
-        cmd_daily(cfg, state, tg)
+        try:  # a Telegram/network hiccup must not end the relay run
+            cmd_poll(cfg, state, tg)
+            cmd_daily(cfg, state, tg)
+        except Exception as exc:
+            log(f"poll error (will retry): {type(exc).__name__}: {str(exc)[:150]}")
+            save_state(state)
 
 
 if __name__ == "__main__":
