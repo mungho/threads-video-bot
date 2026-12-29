@@ -56,6 +56,7 @@ jobs:
             video_creation/data/ci_state.json
             video_creation/data/threads_done.json
             video_creation/data/threads_trends.json
+            video_creation/data/queue_videos
           key: bot-state-${{ github.run_id }}
           restore-keys: bot-state-
 
@@ -64,7 +65,7 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          FORCE_RUN: ${{ github.event_name == 'workflow_dispatch' }}
+          FORCE_RUN: 'true'   # every run does its own checks; scheduled runs also (re)start the relay chain
         run: python3 ci/should_run.py
 
       - uses: actions/setup-python@v5
@@ -116,7 +117,7 @@ jobs:
           TEST_SLOT: ${{ inputs.test_slot }}
           TEST_REVIEW_MINUTES: ${{ inputs.test_review_minutes }}
           TEST_WAIT_MINUTES: ${{ inputs.test_slot != '' && '40' || '0' }}
-          STAY_ALIVE_MINUTES: ${{ inputs.relay && '45' || '0' }}
+          STAY_ALIVE_MINUTES: ${{ (inputs.relay || github.event_name == 'schedule') && '45' || '0' }}
         run: |
           python ci/write_config.py
           python ci/pipeline.py
@@ -131,15 +132,18 @@ jobs:
             video_creation/data/ci_state.json
             video_creation/data/threads_done.json
             video_creation/data/threads_trends.json
+            video_creation/data/queue_videos
           key: bot-state-${{ github.run_id }} 
 
       - name: Gọi lượt kế tiếp (chế độ nối tiếp)
-        if: always() && inputs.relay && steps.check.outputs.run == 'true'
+        # A scheduled run also starts the chain, so one cron firing in the morning covers the whole day.
+        # Only after a successful run, so a broken run can't spin the chain.
+        if: success() && (inputs.relay || github.event_name == 'schedule') && steps.check.outputs.run == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           H=$(date +%H)
-          if [ "$H" -lt 22 ]; then
+          if [ "$H" -ge 6 ] && [ "$H" -lt 22 ]; then
             curl -sS -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
               "https://api.github.com/repos/${{ github.repository }}/actions/workflows/daily-bot.yml/dispatches" \
               -d '{"ref":"${{ github.ref_name }}","inputs":{"relay":"true"}}' && echo "Đã gọi lượt kế tiếp"

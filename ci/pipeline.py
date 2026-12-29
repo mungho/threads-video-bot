@@ -452,7 +452,7 @@ def render_and_send(item: Dict[str, Any], slot: str, cfg: Dict[str, Any], state:
         "cutoff": cutoff,
         "message_id": msg.get("message_id"),
         "file_id": video.get("file_id"),
-        "local_path": str(mp4),
+        "local_path": str(keep_video(Path(mp4), key)),
         "kit": {k: kit.get(k) for k in (
             "youtube_title", "youtube_description", "youtube_tags_csv",
             "tiktok_caption", "facebook_caption", "facebook_hashtags", "pinned_comment")},
@@ -487,6 +487,24 @@ def fill_slot(slot: str, cfg: Dict[str, Any], state: Dict[str, Any], tg: Telegra
 
 
 # ---------------------------------------------------------------- publishing
+QUEUE_DIR = Path("video_creation/data/queue_videos")  # saved in the Actions cache between runs
+
+
+def keep_video(mp4: Path, key: str) -> Path:
+    """Copy the rendered video next to the bot state so a later run can still publish it."""
+    try:
+        QUEUE_DIR.mkdir(parents=True, exist_ok=True)
+        dest = QUEUE_DIR / f"{key}.mp4"
+        dest.write_bytes(mp4.read_bytes())
+        for old in QUEUE_DIR.glob("*.mp4"):  # keep the folder small
+            if old.stat().st_mtime < time.time() - 2 * 86400:
+                old.unlink(missing_ok=True)
+        return dest
+    except Exception as exc:
+        log(f"keep_video failed: {exc}")
+        return mp4
+
+
 def get_mp4(entry: Dict[str, Any], tg: TelegramBotClient) -> Optional[Path]:
     local = Path(entry.get("local_path") or "")
     if local.is_file():
@@ -494,7 +512,11 @@ def get_mp4(entry: Dict[str, Any], tg: TelegramBotClient) -> Optional[Path]:
     file_id = entry.get("file_id")
     if not file_id:
         return None
-    info = tg._post("getFile", data={"file_id": file_id})
+    try:  # Telegram bots can only download files up to 20 MB
+        info = tg._post("getFile", data={"file_id": file_id})
+    except Exception as exc:
+        log(f"getFile failed: {str(exc)[:120]}")
+        return None
     file_path = (info or {}).get("file_path")
     if not file_path:
         return None
@@ -674,14 +696,18 @@ def publish(key: str, entry: Dict[str, Any], cfg: Dict[str, Any], tg: TelegramBo
         results = ["chưa bật nền tảng nào trong bot_config.json nên chưa đăng"]
     else:
         mp4 = get_mp4(entry, tg)
-        if not mp4:
-            results = ["không lấy lại được file video"]
+    if platforms and not mp4:
+        results = ["không lấy lại được file video nên không đăng được"]
+    elif platforms:
         pub = cfg.get("publisher") or "buffer"
         how = {p: (pub.get(p, "buffer") if isinstance(pub, dict) else pub) for p in platforms}
         via_buffer = [p for p in platforms if how[p] == "buffer"]
         via_native = [p for p in platforms if how[p] == "native"]
-        results = (publish_buffer(entry, mp4, via_buffer) if via_buffer else []) + \
-                  (publish_native(entry, mp4, via_native) if via_native else [])
+        try:
+            results = (publish_buffer(entry, mp4, via_buffer) if via_buffer else []) + \
+                      (publish_native(entry, mp4, via_native) if via_native else [])
+        except Exception as exc:
+            results = [f"lỗi khi đăng: {type(exc).__name__}: {str(exc)[:150]}"]
     entry["status"] = "scheduled"
     entry["publish_result"] = results
     entry["caption_head"] = ((entry.get("kit") or {}).get("tiktok_caption") or "")[:40]
@@ -789,6 +815,10 @@ def cmd_poll(cfg: Dict[str, Any], state: Dict[str, Any], tg: TelegramBotClient) 
                     tg.send_message(chat_id(), "⚠️ Hết bài dự phòng hôm nay.")
         save_state(state)
     for key, entry in list(queue.items()):
+        if entry.get("status") == "pending" and entry.get("day") and entry["day"] < today():
+            entry["status"] = "expired"
+            log(f"expired {key} from {entry['day']}")
+            continue
         if entry.get("status") == "pending" and now_ts() >= int(entry.get("cutoff") or 0):
             publish(key, entry, cfg, tg, "timeout")
             save_state(state)
@@ -837,9 +867,13 @@ def main() -> None:
     if cmd == "filter-report":
         return cmd_filter_report()
     cfg, state, tg = bot_config(), load_json(STATE_FILE, {}), client()
-    cmd_poll(cfg, state, tg)      # handle taps first so a reject never misses its cutoff
-    cmd_daily(cfg, state, tg)
-    cmd_poll(cfg, state, tg)
+    for step in (cmd_poll, cmd_daily, cmd_poll):  # poll first so a reject never misses its cutoff
+        try:
+            step(cfg, state, tg)
+        except Exception as exc:
+            log(f"{step.__name__} error: {type(exc).__name__}: {str(exc)[:200]}")
+            traceback.print_exc()
+            save_state(state)
     # Test runs stay alive until every video of the test is scheduled (no waiting on cron).
     wait_until = now_ts() + int(os.environ.get("TEST_WAIT_MINUTES", "0") or 0) * 60
     while now_ts() < wait_until and any(v.get("status") == "pending" for v in state.get("queue", {}).values()):
