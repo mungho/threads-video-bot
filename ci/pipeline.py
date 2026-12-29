@@ -756,6 +756,8 @@ def learn_from_metrics(cfg: Dict[str, Any], state: Dict[str, Any], tg: TelegramB
 def cmd_daily(cfg: Dict[str, Any], state: Dict[str, Any], tg: TelegramBotClient) -> None:
     if state.get("daily_done") == today():
         return
+    if str(cfg.get("pause_until") or "") > today():  # e.g. no make-up batch after an outage
+        return
     if now_ts() < slot_ts(cfg["daily_time"]) and os.environ.get("FORCE_DAILY") != "true":
         log(f"before daily_time {cfg['daily_time']}")
         return

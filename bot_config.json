@@ -76,5 +76,6 @@
     ]
   },
   "min_comments_in_video": 0,
-  "max_long_skips": 3
+  "max_long_skips": 3,
+  "pause_until": "2026-12-30"
 }
