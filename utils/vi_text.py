@@ -131,11 +131,11 @@ def correct_vietnamese_spelling(text: str) -> str:
         (r"\bsáng\s+lạng\b", "xán lạn"),
         (r"\bgiành\s+dụm\b", "dành dụm"),
         (r"\bdành\s+giật\b", "giành giật"),
-        (r"\bchỉn\s+chu\b", "chỉnh chu"),
+        (r"\bchỉnh\s+chu\b", "chỉn chu"),
         (r"\bvô\s+hình\s+chung\b", "vô hình trung"),
         (r"\bsuất\s+xắc\b", "xuất sắc"),
         (r"\bxuất\s+sắc\b", "xuất sắc"),
-        (r"\btrỉn\s+chu\b", "chỉnh chu"),
+        (r"\btrỉn\s+chu\b", "chỉn chu"),
     )
     for pat, repl in typo_fixes:
         result = re.sub(pat, repl, result, flags=re.IGNORECASE)
@@ -158,12 +158,71 @@ def correct_vietnamese_spelling(text: str) -> str:
     return result
 
 
+def _expand_by_context(text: str) -> str:
+    """Expand abbreviations whose meaning depends on the words around them."""
+    b, e = r"(?<![\w/.-])", r"(?![\w/.-]*\w)"
+    end = r"(?=\s*(?:$|[.,!?;)\"”\n]|(?:nhỉ|nhể|ạ|ta|mn|mng|mọi người|các|cả nhà|bạn|b|m|a|c|e)(?!\w)))"
+
+    def sub(pattern: str, repl: str) -> None:
+        nonlocal text
+        text = re.sub(pattern, repl, text, flags=re.IGNORECASE)
+
+    # đk: "đúng không" closing a question, "điều kiện" after có/đủ/nếu..., otherwise "đăng ký"
+    sub(rf"\b(có|đủ|nếu|kèm|vô|kinh tế)\s+đk{e}", r"\1 điều kiện")
+    sub(rf"{b}đk{end}", "đúng không")
+    sub(rf"{b}đk{e}", "đăng ký")
+    # bt: "biết" after không/ai/chưa... or before what is known, otherwise "bình thường"
+    sub(rf"(?<!\w)(không|ko|k|kh|khum|hông|ai|chưa|chx|cx|cũng|mới|chả|chẳng|đâu|đã|để|cho|muốn|t|m|mình|tui|tao|mày)\s+bt{e}", r"\1 biết")
+    sub(rf"{b}bt(?=\s+(?:là|sao|gì|j|đâu|ai|được|đc|rồi|r|chưa|nói|làm|lm|nấu|yêu|điều|chuyện|chắc)(?!\w))", "biết")
+    sub(rf"{b}bt{e}", "bình thường")
+    # kb: "kết bạn" next to a social network or a request, otherwise "không biết"
+    sub(rf"{b}kb(?=\s+(?:zalo|fb|face|facebook|với|vs|nha|nhé|đi|insta|ig)(?!\w))", "kết bạn")
+    sub(rf"(?<!\w)(xin|add|muốn|gửi|lời mời|đã|cho)\s+kb{e}", r"\1 kết bạn")
+    sub(rf"{b}kb{e}", "không biết")
+    sub(rf"{b}tl{e}(?=\s+(?:trước|sau|gần|xa)(?!\w))", "tương lai")
+    sub(rf"{b}tl{e}", "trả lời")
+    # người / phút written against a number: 2ng -> 2 người, 30’ -> 30 phút
+    sub(r"\b(\d+)\s*(?:ng|ngừi|ngừoi)(?!\w)", r"\1 người")
+    sub(r"\b(\d+)\s*[’'′](?![\w’'′\"])", r"\1 phút")
+    # h / g / đ / a / c / e on their own
+    sub(rf"(?<!\w)(bây|mấy|bao|đến|tới|từ|giờ|bg)\s+h{e}", r"\1 giờ")
+    sub(rf"(?<!\d )(?<!\d){b}h{e}", "giờ")
+    sub(rf"(?<!\w)(làm|lm|cái|là|có|nói|chuyện|ăn|vụ|thấy|biết|còn)\s+g{e}", r"\1 gì")
+    sub(rf"{b}đ(?=\s+(?:hiểu|biết|bt|phải|thể|có|cần|muốn|thích|quan tâm|ai|được|đc|tin|care|chịu)(?!\w))", "không")
+    vi_next = r"(?:ơi|ạ|ấy|e|em|có|là|không|ko|k|đã|đang|sẽ|cũng|cx|bị|được|đc|thấy|nghĩ|chị|c|ny|này|kia|trai|yêu|iu|đi|làm|nói|biết|thích|mới|hay|chỉ|vẫn|rất|quá|nhé|nha)"
+    sub(rf"(?<![\w'’/.-])a(?=\s+{vi_next}(?!\w))", "anh")
+    sub(rf"(?<!\w)(của|cho|với|vs|yêu|iu|thương|nhớ|em|e|bởi|gặp|nhờ|mấy|các)\s+a{e}", r"\1 anh")
+    sub(rf"(?<!\w)(của|cho|với|vs|yêu|iu|thương|nhớ|anh|chị|a|c|gặp|nhờ|mấy|các|bọn|tụi)\s+e{e}", r"\1 em")
+    has = lambda ch: re.search(rf"(?i){b}{ch}{e}", text) is not None  # noqa: E731
+    # "t" with "m" is tao/mày; "c" with "t" is cậu/tớ
+    if has("t") and has("m"):
+        sub(rf"{b}t{e}", "tao")
+        sub(rf"{b}m{e}", "mày")
+    elif has("m") and re.search(r"(?i)(?<!\w)(?:tao|chúng m|bọn m|tụi m|m ơi|con m|thằng m)(?!\w)", text):
+        sub(rf"{b}m{e}", "mày")
+    if has("c") and has("t"):
+        sub(rf"{b}c{e}", "cậu")
+        sub(rf"{b}t{e}", "tớ")
+    else:
+        sub(rf"{b}c(?=\s+(?:ơi|ạ|ấy|em|e|có|là|đã|đang|cũng|cx|bị|thấy|nghĩ|cho|nói|biết|làm|vẫn|này|kia)(?!\w))", "chị")
+        sub(rf"(?<!\w)(của|cho|với|vs|yêu|em|e|mấy|các|nhờ)\s+c{e}", r"\1 chị")
+    sub(rf"{b}z{e}", "vậy")
+    return text
+
+
 def normalize_vietnamese_for_tts(text: str) -> str:
     """Expand Vietnamese abbreviations/slang and fix spelling/punctuation for natural TTS reading."""
     result = text
 
     # 0. Strip text emoticons (=))), :))), :(, :v, T_T, ^^, -_-) so TTS never reads symbol names
-    result = re.sub(r"[:;=]-?[)(DPpVv3]+|\^\^|T_T|-_-|<3", " ", result)
+    # and keep the pause they stood for
+    def _emoticon_pause(m: re.Match[str]) -> str:
+        before, after = m.string[: m.start()].rstrip(), m.string[m.end():].lstrip()
+        if not before or not after or before[-1] in ".,!?…:;" or after[0] in ".,!?…:;)":
+            return " "
+        return ". " if after[0].isupper() else ", "
+
+    result = re.sub(r"\s*(?:[:;=]-?[)(DPpVv3]+|\^\^|T_T|-_-|<3)", _emoticon_pause, result)
 
     # 1. Collapse stretched characters ("trờiiii" -> "trời", "buồnnn" -> "buồn")
     result = _collapse_stretched_letters(result)
@@ -269,6 +328,8 @@ def normalize_vietnamese_for_tts(text: str) -> str:
     result = re.sub(r"\b(?:TP\.?\s*)?HCM\b", "Thành phố Hồ Chí Minh", result)
     result = re.sub(r"\bHN\b", "Hà Nội", result)
 
+    result = _expand_by_context(result)
+
     # 8. Multi-character slang dictionary from utils/vi_slang.json (case-insensitive, word boundaries)
     slang_map = _load_slang_dict()
     if slang_map:
@@ -310,6 +371,8 @@ _AI_SPELL_PROMPT = (
     "và trả về ĐÚNG một JSON object cùng các key đó với nội dung đã được chỉnh lại để đọc thành tiếng:\n"
     "1. Sửa mọi lỗi sai chính tả, sai dấu thanh theo đúng ngữ cảnh câu (ví dụ: 'em móng mình' -> 'em mong mình', 'bài to6' -> 'bài tố', 'nghành' -> 'ngành').\n"
     "2. Chuyển tự nhiên toàn bộ viết tắt/teencode/số đo sang tiếng Việt đầy đủ (ví dụ: 'đc' -> 'được', 'C3' -> 'cấp 3', 'nv1' -> 'nguyện vọng 1', '11h' -> '11 giờ', 'sn 2k3' -> 'sinh năm 2003').\n"
+    "   Từ viết tắt có nhiều nghĩa thì chọn theo ngữ cảnh ('đk' -> 'đúng không' / 'điều kiện' / 'đăng ký'; 't, m' -> 'tao, mày' khi bạn bè nói suồng sã; 'vl' -> 'vãi luôn').\n"
+    "   Từ và câu tiếng Anh: GIỮ NGUYÊN chính tả tiếng Anh, không dịch, không phiên âm; chỉ sửa nếu gõ sai ('seflfie' -> 'selfie').\n"
     "3. Chuẩn hoá dấu chấm, dấu phẩy, viết hoa đầu câu cho giọng đọc ngắt nghỉ tự nhiên.\n"
     "4. Không đổi ký hiệu số phần bài viết Threads (vd: 1/2, 2/3 ở cuối câu) hoặc phân số/điểm số (1/2, 3/4, 9/10) thành 'ngày ... tháng ...'; nếu cuối câu có badge số phần 1/2, 2/2 thì bỏ qua.\n"
     "5. TUYỆT ĐỐI giữ nguyên ý nghĩa, ngôi kể và nội dung gốc; KHÔNG thêm bớt câu mới, KHÔNG giải thích."
@@ -358,8 +421,8 @@ def _call_ai_chat(
 
     chosen_model = (model or "").strip() or AI_SPELLCHECK_DEFAULTS.get(prov, "")
     if prov == "gemini":
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{chosen_model}:generateContent?key={resolved_key}"
-        gen_cfg: Dict[str, Any] = {"temperature": temperature, "maxOutputTokens": 1024}
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{chosen_model}:generateContent"
+        gen_cfg: Dict[str, Any] = {"temperature": temperature, "maxOutputTokens": 4096}
         if json_mode:
             gen_cfg["responseMimeType"] = "application/json"
         body = {
@@ -371,7 +434,11 @@ def _call_ai_chat(
             ],
             "generationConfig": gen_cfg,
         }
-        resp = requests.post(url, json=body, timeout=timeout)
+        # Key goes in a header so it can never show up in a logged error URL.
+        headers = {"x-goog-api-key": resolved_key}
+        resp = requests.post(url, headers=headers, json=body, timeout=timeout)
+        if resp.status_code == 404 and not (model or "").strip():  # default model retired by Google
+            resp = requests.post(url.replace(chosen_model, "gemini-flash-latest"), headers=headers, json=body, timeout=timeout)
         resp.raise_for_status()
         data = resp.json()
         parts = data["candidates"][0]["content"].get("parts") or []
