@@ -26,7 +26,7 @@ on:
         default: false
 
 permissions:
-  contents: read
+  contents: write   # the bot saves its list of posted videos to the bot-data branch, never to main
   actions: write   # only used to start the next relay run
 
 concurrency:
@@ -99,6 +99,29 @@ jobs:
           key: bg-video-v2-${{ github.run_id }}
           restore-keys: bg-video-v2-
 
+      # Free sentence model used to spot posts that tell the same story in other words.
+      # If it can't be downloaded the bot still compares wording.
+      - name: Mô hình so nội dung trùng
+        if: steps.check.outputs.run == 'true'
+        id: dedup
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/dedup-model
+          key: dedup-minilm-l12-v2-1
+
+      - name: Tải mô hình so nội dung trùng
+        if: steps.check.outputs.run == 'true' && steps.dedup.outputs.cache-hit != 'true'
+        continue-on-error: true
+        run: |
+          D=~/.cache/dedup-model; mkdir -p "$D"
+          curl -fsSL --retry 3 --max-time 180 -o "$D/tokenizer.json" "$MODEL_URL/tokenizer.json" &&
+          curl -fsSL --retry 3 --max-time 180 -o "$D/model_optimized.onnx" "$MODEL_URL/model_optimized.onnx" &&
+          echo "$MODEL_SHA256  $D/model_optimized.onnx" | sha256sum -c ||
+          { rm -rf "$D"; exit 1; }   # no folder = nothing broken gets cached
+        env:
+          MODEL_URL: https://huggingface.co/Qdrant/paraphrase-multilingual-MiniLM-L12-v2-onnx-Q/resolve/faf4aa4225822f3bc6376869cb1164e8e3feedd0
+          MODEL_SHA256: 634d0f66c29dc934c8fa72b8a4fe91dd4d420a22f1d82a241058d4316e659a99
+
       - name: Chạy bot
         if: steps.check.outputs.run == 'true'
         env:
@@ -113,6 +136,7 @@ jobs:
           FB_PAGE_ACCESS_TOKEN: ${{ secrets.FB_PAGE_ACCESS_TOKEN }}
           TIKTOK_STORAGE_STATE_JSON: ${{ secrets.TIKTOK_STORAGE_STATE_JSON }}
           BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY }}
+          GH_TOKEN: ${{ github.token }}
           FORCE_DAILY: ${{ (inputs.force_daily || inputs.test_slot != '') && 'true' || 'false' }}
           TEST_SLOT: ${{ inputs.test_slot }}
           TEST_REVIEW_MINUTES: ${{ inputs.test_review_minutes }}
