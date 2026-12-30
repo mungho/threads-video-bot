@@ -1,10 +1,10 @@
 # Sổ video kênh Đời thường có nhau
 
-Đã đăng 7 video. Bot tự cập nhật danh sách này và không làm lại bài đã có ở đây.
+Đã đăng 8 video. Bot tự cập nhật danh sách này và không làm lại bài đã có ở đây.
 
 | Ngày | Giờ | Nội dung | Tình trạng | Xem |
 |---|---|---|---|---|
-| 30/12/2026 | 20:30 | Cảm ơn anh IT trên threads đã dạy tôi cách dùng con Antigravity. #shorts #genz #sinhvien | 🗓️ Đã lên lịch | [Bài gốc](https://www.threads.com/@_beedao_/post/DgmmDrLk85X) |
+| 30/12/2026 | 20:30 | Cảm ơn anh IT trên threads đã dạy tôi cách dùng con Antigravity. #shorts #genz #sinhvien | ✅ Đã đăng | [TikTok](https://tiktok.com/@doithuongconhau/video/7725089014310604040) · [Bài gốc](https://www.threads.com/@_beedao_/post/DgmmDrLk85X) |
 | 30/12/2026 | 17:30 | Hồi nhỏ thấy macbook là ngầu. #shorts #dilam #congso | ❌ Bạn đã bỏ | [Bài gốc](https://www.threads.com/@quynhthuyhoangg___/post/DhZ2RL-GV_V) |
 | 30/12/2026 | 17:30 | Có ai ngoài 30 tuổi và chợt nhận ra “sự nghiệp” chỉ là 1 màn đánh lừa. Điều mình thực sự m… | ✅ Đã đăng | [TikTok](https://tiktok.com/@doithuongconhau/video/7725042505967799558) · [Bài gốc](https://www.threads.com/@tieu.thu24/post/DhAujDHn9VZ) |
 | 30/12/2026 | 11:30 | Tao thích cảm giác thích ai đó, nhưng t lại ghét cảm giác khi bước… #shorts #tinhyeu #firs… | ✅ Đã đăng | [TikTok](https://tiktok.com/@doithuongconhau/video/7724949727481040180) · [Bài gốc](https://www.threads.com/@jian0.hg/post/Dhdcflwk3IZ) |
