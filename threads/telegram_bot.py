@@ -1425,6 +1425,7 @@ def render_video_from_config(
         vietnamese_only_comments=vietnamese_only,
         card_theme=str(cfg.get("card_theme", "light")),
         output_dir=temp_dir,
+        skip_comment_ids=cfg.get("skip_comment_ids") or None,
     )
 
     raw_layout = str(cfg.get("layout", "overlay") or "overlay").strip().lower()

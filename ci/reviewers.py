@@ -58,6 +58,9 @@ class Reviewers:
             self.log(f"could not reach a reviewer: {type(exc).__name__}")
             return False
 
+    def tell(self, chat: str, text: str, buttons: Any = None) -> None:
+        self._try(lambda: self.tg.send_message(chat, text, reply_markup=buttons))
+
     def tell_all(self, text: str) -> None:
         self.tg.send_message(self.owner, text)
         for person in self.allowed():
@@ -123,7 +126,7 @@ class Reviewers:
             person["status"] = "allowed"
             self._store()
             reached = self._try(lambda: self.tg.send_message(
-                who, "✅ Bạn đã được quyền duyệt video. Bấm ✅ để đăng, ❌ để bỏ và làm bài khác. "
+                who, "✅ Bạn đã được quyền duyệt video. Bấm ✅ để đăng, ❌ để bỏ và làm bài khác, 🔁 để làm lại kiểu khác. "
                      "Ai bấm trước thì tính theo người đó, không ai bấm thì bot tự đăng."))
             self.tg.send_message(self.owner, f"✅ {name} đã có quyền duyệt. Gõ /nguoiduyet để xem hoặc thu lại quyền."
                                  + ("" if reached else " Nhưng bot chưa nhắn được cho người này, có thể họ đã chặn bot."))

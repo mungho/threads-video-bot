@@ -21,6 +21,11 @@ on:
         type: boolean
         default: false
 
+      check_remake:
+        description: "Thử phần làm lại: quét chủ đề đã nhập, dựng 1 video rồi dựng lại kiểu khác (không gửi, không đăng)"
+        type: boolean
+        default: false
+
 permissions:
   contents: read
 
@@ -65,7 +70,7 @@ jobs:
         run: python ci/write_config.py
 
       - name: Quét Threads theo chủ đề
-        if: inputs.url == ''
+        if: inputs.url == '' && !inputs.check_remake
         run: |
           python threads_maker.py --research --topic "${{ inputs.topic }}" --research-limit 3 | tee research.log
           python - <<'PY'
@@ -79,7 +84,16 @@ jobs:
               fh.write(f"POST_URL={url}\n")
           PY
 
+      - name: Thử làm lại video
+        if: inputs.check_remake
+        env:
+          TOPIC: ${{ inputs.topic }}
+          PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
+          TELEGRAM_BOT_TOKEN: "0:pretend"
+        run: python ci/check_remake.py && rm -f threads_auto.json
+
       - name: Dựng video
+        if: ${{ !inputs.check_remake }}
         env:
           INPUT_URL: ${{ inputs.url }}
           VOICE: ${{ inputs.voice }}

@@ -41,7 +41,9 @@ def main() -> None:
         "min_likes": 80,
         "min_replies": 40,
         # Comments containing these are skipped by the scraper (substring match, so phrases only).
-        "blocked_words": ["ib", "zalo", "tuyển ctv", "việc nhẹ lương cao", *NEGATIVE_COMMENT_PHRASES],
+        "blocked_words": ["ib", "zalo", "tuyển ctv", "việc nhẹ lương cao", *NEGATIVE_COMMENT_PHRASES,
+                          # Video posts that don't play on GitHub: the voice would read this message out loud.
+                          "đã xảy ra lỗi khi phát video", "trouble playing this video"],
         "ai_spellcheck_provider": "gemini" if env("GEMINI_API_KEY") else "none",
         "ai_spellcheck_api_key": env("GEMINI_API_KEY"),
         "telegram_bot_token": env("TELEGRAM_BOT_TOKEN"),

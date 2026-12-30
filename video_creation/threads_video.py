@@ -1359,6 +1359,13 @@ def render_threads_video(
     # Record how many comment cards made it into the video (used by the CI quality gate).
     try:
         threads_obj["_used_comments"] = sum(1 for seg in segments if Path(seg[0]).stem.startswith("comment"))
+        # What this version used, so a remake can keep it or pick something else.
+        shown = {str(seg[0]) for seg in segments}
+        threads_obj["_used_comment_ids"] = [
+            str(c.get("comment_id") or "") for c in threads_obj.get("comments") or []
+            if str(c.get("screenshot_path") or "") in shown and not c.get("is_story_part")]
+        threads_obj["_bg_clip"] = str(bg_video_path or "")
+        threads_obj["_music"] = str(bg_audio_path or "")
     except Exception:
         pass
     ffmpeg_bin = shutil.which("ffmpeg")

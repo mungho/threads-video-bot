@@ -10,6 +10,18 @@ Repo này là bản sao của [dangkhaiIT/ThreadsVideoMakerBot](https://github.c
 
 Bot kiểm tra mỗi 15 phút. Lượt không có việc gì chỉ chạy vài giây.
 
+## Làm lại video theo cách khác
+Bấm **🔁 Làm lại kiểu khác** dưới video rồi chọn: bài khác cùng chủ đề, đổi nền, đổi nhạc, đổi giọng nam/nữ, ngắn hơn, bình luận khác, hoặc đổi hết.
+- Bản mới có sau khoảng 5 tới 10 phút. Trong lúc đó video cũ vẫn giữ lịch, làm lại không được thì video cũ vẫn đăng.
+- Làm lại nhiều lần được, thay đổi cộng dồn. Tối đa 6 lần mỗi ngày (`max_remakes_per_day` trong `bot_config.json`).
+- Người duyệt cũng dùng được nút này. Video đã duyệt hoặc đã qua giờ khoá thì không làm lại được.
+
+## Chọn chủ đề cho hôm nay
+Nhắn `/chude` cho bot để bấm chọn, hoặc nhắn thẳng `/chude mèo` (nhiều từ thì cách nhau dấu phẩy). Chỉ chủ bot dùng được.
+- Nhắn trước khi bot làm lô 7:00: cả lô hôm đó làm về chủ đề này.
+- Nhắn sau khi lô đã làm: bot hỏi muốn thay các video đang chờ duyệt ngay hôm nay hay để ngày mai.
+- Chủ đề chỉ áp dụng một ngày. Không đủ bài hay thì các khung còn lại làm chủ đề thường ngày. Bộ lọc tích cực, không chính trị, không trùng vẫn áp dụng.
+
 ## Cho người khác cùng duyệt video
 1. Người đó mở bot trên Telegram và nhắn `/start`.
 2. Bot hỏi bạn, bạn bấm **✅ Cho phép**. Từ đó họ nhận video và bấm ✅ / ❌ được như bạn, kể cả các video đang chờ duyệt hôm nay.
