@@ -41,3 +41,10 @@ YouTube chặn máy chủ GitHub, nên bot dùng nhạc và video nền **Public
 - Token chỉ nằm trong Secrets, GitHub tự che trong nhật ký. File cấu hình chứa token bị xoá ngay sau mỗi lượt chạy.
 - Trạng thái bot nằm trong Actions cache, không đẩy lên repo, không chứa token.
 - Bot chỉ nghe nút bấm từ chat ID của bạn.
+
+## Sổ video đã đăng (chống trùng)
+
+- Danh sách nằm ở nhánh `bot-data`, file `DA_DANG.md`: https://github.com/mungho/threads-video-bot/blob/bot-data/DA_DANG.md
+- Bot tự ghi: video nó làm, video bạn bỏ, và video bạn tự đăng tay lên TikTok (đọc qua Buffer).
+- Trước khi dựng video, bot bỏ qua bài đã dùng, bài chép lại câu chữ, và bài kể cùng một chuyện trong 90 ngày gần nhất.
+- Chỉnh độ chặt trong `bot_config.json`: `repeat_copy_score` (mặc định 0.5), `repeat_meaning_score` (0.72), `repeat_days` (90). Số điểm càng thấp thì lọc càng chặt.

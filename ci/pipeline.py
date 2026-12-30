@@ -13,7 +13,8 @@ Publishing goes through Buffer (one API key, posts scheduled at the exact slot
 time, so GitHub run delays do not matter) or the repo's own uploaders.
 
 State: video_creation/data/ci_state.json, kept in the Actions cache (never
-committed). Secrets only come from environment variables.
+committed). Every video made is also listed on the `bot-data` branch (ci/ledger.py)
+so nothing is repeated even if the cache is lost. Secrets only come from environment variables.
 """
 from __future__ import annotations
 
@@ -36,6 +37,8 @@ os.chdir(ROOT)
 
 import requests  # noqa: E402
 
+from ledger import BRANCH, TABLE_FILE, Ledger  # noqa: E402
+from threads.discovery import mark_thread_done  # noqa: E402
 from threads.telegram_bot import (  # noqa: E402
     DEFAULT_AUTO_CONFIG_PATH,
     TelegramBotClient,
@@ -143,7 +146,13 @@ def load_json(path: Path, default: Any) -> Any:
         return default
 
 
+LEDGER = Ledger()
+
+
 def save_state(state: Dict[str, Any]) -> None:
+    LEDGER.sync_queue(state.get("queue") or {})
+    LEDGER.save()
+    state["ledger"] = LEDGER.items  # spare copy for when GitHub can't be reached
     STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
     STATE_FILE.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
 
@@ -444,6 +453,8 @@ def render_and_send(item: Dict[str, Any], slot: str, cfg: Dict[str, Any], state:
     state.setdefault("queue", {})[key] = {
         "status": "pending",
         "url": url,
+        "title": str(threads_obj.get("thread_title") or item.get("text") or ""),
+        "text": str(item.get("text") or threads_obj.get("thread_title") or "")[:400],
         "topic": item.get("_topic"),
         "slot": slot,
         "day": today(),
@@ -468,6 +479,11 @@ def fill_slot(slot: str, cfg: Dict[str, Any], state: Dict[str, Any], tg: Telegra
     while pool:
         item = pool.pop(0)
         if item["url"] in used:
+            continue
+        repeat = LEDGER.find_repeat(str(item.get("post_id") or ""), str(item.get("text") or item.get("title") or ""), cfg)
+        if repeat:
+            log(f"skip repeat {item['url']}: {repeat}")
+            state["repeats_today"] = state.get("repeats_today", 0) + 1
             continue
         state.setdefault("tried_urls", []).append(item["url"])
         save_state(state)
@@ -536,6 +552,7 @@ class Buffer:
         self.h = {"Authorization": f"Bearer {key}"}
         self._org: Optional[str] = None
         self._channels: Optional[List[Dict[str, Any]]] = None
+        self.last_post_id = ""
 
     def gql(self, query: str, variables: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         r = requests.post(self.API, json={"query": query, "variables": variables or {}},
@@ -616,6 +633,7 @@ class Buffer:
         res = self.gql(q, {"i": inp})["createPost"]
         if res.get("message"):
             raise RuntimeError(res["message"])
+        self.last_post_id = str((res.get("post") or {}).get("id") or "")
         return f"{chans[0].get('name') or service} ({service}) lúc {hm(due)}"
 
 
@@ -642,6 +660,7 @@ def publish_buffer(entry: Dict[str, Any], mp4: Path, platforms: List[str]) -> Li
                     "madeForKids": False, "type": "short"}}, chans.get(p))
             elif p == "tiktok":
                 where = buf.post("tiktok", asset, kit.get("tiktok_caption") or "", due, {}, chans.get(p))
+                entry["buffer_id"] = buf.last_post_id
             elif p == "facebook":
                 where = buf.post("facebook", asset, kit.get("facebook_caption") or "", due,
                                  {"facebook": {"type": "reel"}}, chans.get(p))
@@ -691,6 +710,11 @@ def publish_native(entry: Dict[str, Any], mp4: Path, platforms: List[str]) -> Li
 
 
 def publish(key: str, entry: Dict[str, Any], cfg: Dict[str, Any], tg: TelegramBotClient, why: str) -> None:
+    if LEDGER.is_live(key):  # an older copy of the bot state came back: this one already went out
+        entry["status"] = "scheduled"
+        entry["publish_result"] = ["✅ đã đăng trước đó"]
+        log(f"already published {key}, not posting again")
+        return
     platforms = [p.strip().lower() for p in cfg.get("platforms") or [] if p.strip()]
     if not platforms:
         results = ["chưa bật nền tảng nào trong bot_config.json nên chưa đăng"]
@@ -718,6 +742,28 @@ def publish(key: str, entry: Dict[str, Any], cfg: Dict[str, Any], tg: TelegramBo
 
 
 # ---------------------------------------------------------------- commands
+def check_tiktok(cfg: Dict[str, Any], state: Dict[str, Any]) -> None:
+    """Confirm in the list which videos really went out, and add the ones the user posted by hand."""
+    key = os.environ.get("BUFFER_API_KEY", "").strip()
+    chan = str((cfg.get("channels") or {}).get("tiktok") or "")
+    if not key or not chan:
+        return
+    state["tiktok_checked_at"] = now_ts()
+    try:
+        buf = Buffer(key)
+        q = ("query($o: OrganizationId!, $c: [ChannelId!]) { posts(first: 50, input: {organizationId: $o, "
+             "filter: {channelIds: $c, status: [sent, error]}, sort: [{field: dueAt, direction: desc}]}) "
+             "{ edges { node { id text status via sentAt externalLink } } } }")
+        edges = buf.gql(q, {"o": buf.org_for(chan), "c": [chan]})["posts"]["edges"]
+        LEDGER.sync_tiktok([e["node"] for e in edges])
+    except Exception as exc:
+        log(f"tiktok check unavailable: {type(exc).__name__}: {str(exc)[:200]}")
+
+
+def ledger_url() -> str:
+    return f"https://github.com/{LEDGER.repo}/blob/{BRANCH}/{TABLE_FILE}" if LEDGER.repo else ""
+
+
 def learn_from_metrics(cfg: Dict[str, Any], state: Dict[str, Any], tg: TelegramBotClient) -> None:
     """Read real TikTok stats from Buffer, report yesterday's numbers and boost topics that get comments."""
     key = os.environ.get("BUFFER_API_KEY", "").strip()
@@ -765,10 +811,22 @@ def cmd_daily(cfg: Dict[str, Any], state: Dict[str, Any], tg: TelegramBotClient)
     slots = [s for s in cfg["publish_slots"] if slot_ts(s) - review > now_ts() + 20 * 60]
     if os.environ.get("TEST_SLOT", "").strip() or not slots:  # test run / started late: one video
         slots = list(cfg["publish_slots"])[-1:]
+    if not os.environ.get("TEST_SLOT", "").strip():
+        slots = [s for s in slots if not LEDGER.slot_taken(today(), s)]
+        if not slots:  # the bot state was lost after today's videos had gone out
+            log("today's videos are already out")
+            state["daily_done"] = today()
+            save_state(state)
+            return
+    check_tiktok(cfg, state)
+    for pid, row in LEDGER.items.items():  # research skips these, so they don't use up candidate places
+        if not row.get("manual"):
+            mark_thread_done(DEFAULT_DONE_FILE, pid, str(row.get("url") or ""), "", 0, "", str(row.get("title") or ""))
     learn_from_metrics(cfg, state, tg)
     state["candidates"] = research(cfg, state.get("topic_boost") or {})
     state["tried_urls"] = []
     state["replacements_today"] = 0
+    state["repeats_today"] = 0
     state["too_long"] = []
     save_state(state)
     if not state["candidates"]:
@@ -776,10 +834,13 @@ def cmd_daily(cfg: Dict[str, Any], state: Dict[str, Any], tg: TelegramBotClient)
     made = sum(1 for s in slots if fill_slot(s, cfg, state, tg))
     state["daily_done"] = today()
     save_state(state)
+    skipped = f" Đã bỏ qua {state['repeats_today']} bài trùng nội dung cũ." if state.get("repeats_today") else ""
+    listing = f"\n📒 Danh sách video đã đăng: {ledger_url()}" if ledger_url() else ""
     tg.send_message(
         chat_id(),
         f"✅ Đã dựng {made}/{len(slots)} video hôm nay, giờ đăng: {', '.join(slots)}. "
-        f"Bấm ❌ ở video bạn muốn bỏ (trước giờ đăng {cfg['review_minutes']} phút), bot sẽ làm bài khác thay.",
+        f"Bấm ❌ ở video bạn muốn bỏ (trước giờ đăng {cfg['review_minutes']} phút), bot sẽ làm bài khác thay."
+        f"{skipped}{listing}",
     )
 
 
@@ -827,6 +888,8 @@ def cmd_poll(cfg: Dict[str, Any], state: Dict[str, Any], tg: TelegramBotClient) 
     week_ago = now_ts() - 7 * 86400
     state["queue"] = {k: v for k, v in queue.items()
                       if v.get("status") == "pending" or int(v.get("sent_at") or 0) > week_ago}
+    if LEDGER.needs_tiktok_check() and now_ts() - int(state.get("tiktok_checked_at") or 0) > 1200:
+        check_tiktok(cfg, state)
     save_state(state)
 
 
@@ -869,6 +932,7 @@ def main() -> None:
     if cmd == "filter-report":
         return cmd_filter_report()
     cfg, state, tg = bot_config(), load_json(STATE_FILE, {}), client()
+    LEDGER.load(state.get("ledger"))
     for step in (cmd_poll, cmd_daily, cmd_poll):  # poll first so a reject never misses its cutoff
         try:
             step(cfg, state, tg)
