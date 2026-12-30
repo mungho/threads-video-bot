@@ -6,7 +6,7 @@
 |---|---|---|---|---|
 | 30/12/2026 | 20:30 | Cảm ơn anh IT trên threads đã dạy tôi cách dùng con Antigravity. #shorts #genz #sinhvien | 🗓️ Đã lên lịch | [Bài gốc](https://www.threads.com/@_beedao_/post/DgmmDrLk85X) |
 | 30/12/2026 | 17:30 | Hồi nhỏ thấy macbook là ngầu. #shorts #dilam #congso | ❌ Bạn đã bỏ | [Bài gốc](https://www.threads.com/@quynhthuyhoangg___/post/DhZ2RL-GV_V) |
-| 30/12/2026 | 17:30 | Có ai ngoài 30 tuổi và chợt nhận ra “sự nghiệp” chỉ là 1 màn đánh lừa. Điều mình thực sự m… | ⏳ Chờ đăng | [Bài gốc](https://www.threads.com/@tieu.thu24/post/DhAujDHn9VZ) |
+| 30/12/2026 | 17:30 | Có ai ngoài 30 tuổi và chợt nhận ra “sự nghiệp” chỉ là 1 màn đánh lừa. Điều mình thực sự m… | 🗓️ Đã lên lịch | [Bài gốc](https://www.threads.com/@tieu.thu24/post/DhAujDHn9VZ) |
 | 30/12/2026 | 11:30 | Tao thích cảm giác thích ai đó, nhưng t lại ghét cảm giác khi bước… #shorts #tinhyeu #firs… | 🗓️ Đã lên lịch | [Bài gốc](https://www.threads.com/@jian0.hg/post/Dhdcflwk3IZ) |
 | 28/12/2026 | 10:45 | Mình có người yêu rồi, giờ first date phải làm gì để ghi điểm trọn gì mắt con gái… | ✅ Đã đăng (bạn tự đăng) | [TikTok](https://www.tiktok.com/@doithuongconhau/video/7724195826758716680) |
 | 27/12/2026 | 20:30 | Chúng mày ơi, tao cần học cách fẹt chồng tao để chồng tao điên lên vì tao. | ⌛ Chưa đăng, quá hạn | [Bài gốc](https://www.threads.com/@yumi_wyn/post/Dgab67kmBdf) |
