@@ -22,3 +22,5 @@ aiohttp
 # repeat check (ci/ledger.py)
 onnxruntime==1.32.0
 tokenizers==0.23.3
+# reviewer list is stored encrypted (ci/reviewers.py)
+cryptography==51.0.1

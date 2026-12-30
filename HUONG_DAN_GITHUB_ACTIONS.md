@@ -10,6 +10,12 @@ Repo này là bản sao của [dangkhaiIT/ThreadsVideoMakerBot](https://github.c
 
 Bot kiểm tra mỗi 15 phút. Lượt không có việc gì chỉ chạy vài giây.
 
+## Cho người khác cùng duyệt video
+1. Người đó mở bot trên Telegram và nhắn `/start`.
+2. Bot hỏi bạn, bạn bấm **✅ Cho phép**. Từ đó họ nhận video và bấm ✅ / ❌ được như bạn, kể cả các video đang chờ duyệt hôm nay.
+3. Ai bấm trước thì tính theo người đó, bot báo cho mọi người biết ai đã bấm.
+4. Gõ `/nguoiduyet` để xem danh sách và thu lại quyền. Chỉ bạn dùng được lệnh này.
+
 ## Đổi chủ đề, giờ đăng
 Sửa `bot_config.json` (hoặc nhắn Claude sửa giúp):
 - `topics`: danh sách chủ đề: `tinh_yeu`, `cong_so`, `gen_z`, `tam_su`, `goc_nhin`, `tai_chinh`, `all`.
@@ -40,7 +46,7 @@ YouTube chặn máy chủ GitHub, nên bot dùng nhạc và video nền **Public
 ## Bảo mật
 - Token chỉ nằm trong Secrets, GitHub tự che trong nhật ký. File cấu hình chứa token bị xoá ngay sau mỗi lượt chạy.
 - Trạng thái bot nằm trong Actions cache, không đẩy lên repo, không chứa token.
-- Bot chỉ nghe nút bấm từ chat ID của bạn.
+- Bot chỉ nghe nút bấm từ bạn và những người bạn đã cho phép. Danh sách người duyệt được mã hoá, không hiện trong nhật ký.
 
 ## Sổ video đã đăng (chống trùng)
 
