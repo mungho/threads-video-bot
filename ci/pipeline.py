@@ -523,7 +523,7 @@ def get_mp4(entry: Dict[str, Any], tg: TelegramBotClient) -> Optional[Path]:
     resp = requests.get(f"https://api.telegram.org/file/bot{tg.bot_token}/{file_path}", timeout=180)
     resp.raise_for_status()
     WORK_DIR.mkdir(parents=True, exist_ok=True)
-    out = WORK_DIR / f"publish_{Path(file_path).name}"
+    out = WORK_DIR / f"publish_{Path(file_path).stem}.mp4"  # Buffer reads the type from the name (415 otherwise)
     out.write_bytes(resp.content)
     return out
 
