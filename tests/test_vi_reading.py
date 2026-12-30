@@ -20,6 +20,7 @@ class ExpandAbbreviations(unittest.TestCase):
         "Vkl vượt chỉ tiêu 150%": "Vãi luôn vượt chỉ tiêu 150%",
         "2ng làm 30’ là xong": "2 người làm 30 phút là xong",
         "edit nhanh quá=)) Hoá ra dễ": "Edit nhanh quá. Hoá ra dễ",
+        "phong thái người pv 10 lần:. - Check kỹ.. - Đợi 10-15 phút... rồi về": "Phong thái người phỏng vấn 10 lần: Check kỹ. Đợi 10-15 phút... Rồi về",
         "ăn mặc chỉn chu": "Ăn mặc chỉn chu",
     }
 

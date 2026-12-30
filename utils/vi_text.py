@@ -149,6 +149,11 @@ def correct_vietnamese_spelling(text: str) -> str:
     result = re.sub(r"\.{4,}", "...", result)
     result = re.sub(r"\s+", " ", result).strip()
 
+    # Line breaks and list bullets: "10 lần: . - Check" -> "10 lần: Check"
+    result = re.sub(r"([?!:;,])\s*\.(?=\s|$)", r"\1", result)
+    result = re.sub(r"(?<!\.)\.\s*\.(?!\.)", ".", result)
+    result = re.sub(r"(^|[.!?:;,]\s*)[-–•*]\s+", r"\1", result)
+
     # Capitalize start of string and start of each sentence after . ! ?
     result = re.sub(
         r"(^|[.!?]\s+)([a-zà-ỹ])",
