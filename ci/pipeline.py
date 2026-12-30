@@ -82,6 +82,9 @@ DEFAULT_SOFT_NEGATIVE = [
     "mệt mỏi", "kiệt sức", "khóc", "cô đơn", "buồn", "tổn thương", "đau lòng", "ko còn tác dụng", "thất vọng", "bất công",
     "ghét", "chán", "sợ hãi", "lo âu", "mất ngủ", "overthinking", "người yêu cũ", "red flag", "sex", "sexjoke",
     "lgbt", "tôn giáo", "phản đối", "tranh cãi",
+    # life-regret / existential posts (30/12: "ngoài 30 tuổi … sự nghiệp chỉ là 1 màn đánh lừa")
+    "vô nghĩa", "hối hận", "tiếc nuối", "áp lực", "trống rỗng", "mất phương hướng", "lạc lõng", "khủng hoảng",
+    "thất bại", "nhận ra rằng", "chợt nhận ra", "ngoài 30", "tuổi 30", "đánh mất", "mất hết", "không còn gì",
 ]
 # Phrases safe to drop single comments by plain substring (the scraper matches substrings, so no short words).
 NEGATIVE_COMMENT_PHRASES = [
@@ -133,7 +136,8 @@ def negativity_reason(item: Dict[str, Any], cfg: Dict[str, Any]) -> str:
     if hits:
         return "bài gốc: " + ", ".join(hits[:3])
     soft = negative_hits(text, DEFAULT_SOFT_NEGATIVE + [str(w).lower() for w in cfg.get("soft_negative_words") or []])
-    if soft and funny_score(item) < 0.5:
+    # Only the post's own words count here: funny comments under a gloomy post don't make the post light.
+    if soft and funny_score({"text": text}) < 0.5:
         return "nặng nề/buồn: " + ", ".join(soft[:3])
     bad_cmts = [c for c in item.get("top_comments") or [] if negative_hits(str(c.get("text") or ""), words)]
     if len(bad_cmts) >= 2:
@@ -530,6 +534,10 @@ def fill_slot(slot: str, cfg: Dict[str, Any], state: Dict[str, Any], tg: Telegra
         if repeat:
             log(f"skip repeat {item['url']}: {repeat}")
             state["repeats_today"] = state.get("repeats_today", 0) + 1
+            continue
+        why = negativity_reason(item, cfg)  # re-check: the pool may hold posts kept by an older filter
+        if why:
+            log(f"skip negative {item['url']}: {why}")
             continue
         state.setdefault("tried_urls", []).append(item["url"])
         save_state(state)
