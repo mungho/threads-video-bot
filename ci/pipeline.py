@@ -344,15 +344,28 @@ def _fix_typos(text: str) -> str:
     return "".join(out)
 
 
-def _hook(title: str, limit: int = 110) -> str:
-    """First complete sentence of the post, or '' when none fits (never cut mid-sentence)."""
+def _hook(title: str, limit: int = 120) -> str:
+    """Opening of the post as whole sentences (or a whole clause), never cut mid-phrase; '' if none fits."""
     text = _fix_typos(re.sub(r"\s+", " ", title or "").strip())
-    for sent in re.split(r"(?<=[.!?…])\s+|\n", text):
-        sent = sent.strip().rstrip("…").strip()
-        if 15 <= len(sent) <= limit and len(sent.split()) >= 4:
-            return sent if sent[-1] in ".!?" else sent + "."
+    sents = [x.strip().rstrip("…").strip() for x in re.split(r"(?<=[.!?…])\s+|\n", text) if x.strip()]
+    out = ""
+    for sent in sents[:3]:
+        cand = f"{out} {sent}".strip()
+        if len(cand) <= limit:
+            out = cand
+            if len(out) >= 25 and len(out.split()) >= 5:
+                break
+            continue
+        if not out:  # first sentence too long: use its first clause
+            for clause in re.split(r"(?<=[,;:])\s+", sent):
+                clause = clause.rstrip(",;:").strip()
+                if len(f"{out} {clause}".strip()) > limit:
+                    break
+                out = f"{out}, {clause}" if out else clause
         break
-    return ""
+    if len(out) < 15 or len(out.split()) < 4:
+        return ""
+    return out if out[-1] in ".!?" else out + "…"
 
 
 def build_caption(title: str, topic: str, cfg: Dict[str, Any]) -> str:
