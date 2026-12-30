@@ -38,6 +38,7 @@ os.chdir(ROOT)
 import requests  # noqa: E402
 
 from ledger import BRANCH, TABLE_FILE, Ledger  # noqa: E402
+from reviewers import Reviewers  # noqa: E402
 from threads.discovery import mark_thread_done  # noqa: E402
 from threads.telegram_bot import (  # noqa: E402
     DEFAULT_AUTO_CONFIG_PATH,
@@ -228,6 +229,10 @@ def chat_id() -> str:
     if not cid:
         raise SystemExit("TELEGRAM_CHAT_ID secret is missing")
     return cid
+
+
+def reviewers(state: Dict[str, Any], tg: TelegramBotClient) -> Reviewers:
+    return Reviewers(state, tg, chat_id(), log)
 
 
 # ---------------------------------------------------------------- research
@@ -469,6 +474,7 @@ def render_and_send(item: Dict[str, Any], slot: str, cfg: Dict[str, Any], state:
             "tiktok_caption", "facebook_caption", "facebook_hashtags", "pinned_comment")},
     }
     save_state(state)
+    reviewers(state, tg).share_video(msg.get("message_id"), keyboard(key))
     log(f"sent {key}: publish {hm(publish_at)}, cutoff {hm(cutoff)}")
     return True
 
@@ -709,7 +715,8 @@ def publish_native(entry: Dict[str, Any], mp4: Path, platforms: List[str]) -> Li
     return out
 
 
-def publish(key: str, entry: Dict[str, Any], cfg: Dict[str, Any], tg: TelegramBotClient, why: str) -> None:
+def publish(key: str, entry: Dict[str, Any], cfg: Dict[str, Any], tg: TelegramBotClient, people: Reviewers,
+            approved_by: str = "") -> None:
     if LEDGER.is_live(key):  # an older copy of the bot state came back: this one already went out
         entry["status"] = "scheduled"
         entry["publish_result"] = ["✅ đã đăng trước đó"]
@@ -736,8 +743,8 @@ def publish(key: str, entry: Dict[str, Any], cfg: Dict[str, Any], tg: TelegramBo
     entry["publish_result"] = results
     entry["caption_head"] = ((entry.get("kit") or {}).get("tiktok_caption") or "")[:40]
     title = (entry.get("kit") or {}).get("youtube_title") or key
-    head = "📤 Bạn đã duyệt" if why == "approved" else "📤 Không có phản hồi, bot tự lên lịch"
-    tg.send_message(chat_id(), f"{head}: {esc(title)[:150]}\n" + "\n".join(f"• {esc(r)}" for r in results))
+    head = f"📤 {esc(approved_by)} đã duyệt" if approved_by else "📤 Không có phản hồi, bot tự lên lịch"
+    people.tell_all(f"{head}: {esc(title)[:150]}\n" + "\n".join(f"• {esc(r)}" for r in results))
     log(f"published {key}: {results}")
 
 
@@ -836,8 +843,7 @@ def cmd_daily(cfg: Dict[str, Any], state: Dict[str, Any], tg: TelegramBotClient)
     save_state(state)
     skipped = f" Đã bỏ qua {state['repeats_today']} bài trùng nội dung cũ." if state.get("repeats_today") else ""
     listing = f"\n📒 Danh sách video đã đăng: {ledger_url()}" if ledger_url() else ""
-    tg.send_message(
-        chat_id(),
+    reviewers(state, tg).tell_all(
         f"✅ Đã dựng {made}/{len(slots)} video hôm nay, giờ đăng: {', '.join(slots)}. "
         f"Bấm ❌ ở video bạn muốn bỏ (trước giờ đăng {cfg['review_minutes']} phút), bot sẽ làm bài khác thay."
         f"{skipped}{listing}",
@@ -846,36 +852,56 @@ def cmd_daily(cfg: Dict[str, Any], state: Dict[str, Any], tg: TelegramBotClient)
 
 def cmd_poll(cfg: Dict[str, Any], state: Dict[str, Any], tg: TelegramBotClient) -> None:
     queue: Dict[str, Dict[str, Any]] = state.setdefault("queue", {})
+    people = reviewers(state, tg)
     for upd in tg.get_updates(offset=state.get("tg_offset"), long_poll_timeout=0):
         state["tg_offset"] = int(upd["update_id"]) + 1
         save_state(state)
+        if upd.get("message"):
+            people.on_message(upd["message"])
+            save_state(state)
+            continue
         cb = upd.get("callback_query") or {}
         from_id = str(((cb.get("message") or {}).get("chat") or {}).get("id") or "")
         data = str(cb.get("data") or "")
-        if not cb or from_id != chat_id() or ":" not in data:
+        if not cb or not people.can_review(from_id) or ":" not in data:
             continue
         action, key = data.split(":", 1)
-        entry = queue.get(key)
         try:
             tg.answer_callback_query(cb["id"], "Đã nhận")
         except Exception:
             pass
-        if not entry or entry.get("status") != "pending":
-            if entry and entry.get("status") == "scheduled":
-                tg.send_message(chat_id(), "ℹ️ Video này đã được lên lịch đăng rồi, không đổi được nữa.")
+        if action.startswith("rv_"):
+            newcomer = people.on_button(from_id, action, key)
+            save_state(state)
+            for k, v in queue.items() if newcomer else ():  # videos still open for review
+                if v.get("status") == "pending" and v.get("day") == today():
+                    people.share_video(v.get("message_id"), keyboard(k), to=newcomer)
             continue
+        entry = queue.get(key)
+        if not entry or entry.get("status") != "pending":
+            note = {"scheduled": "ℹ️ Video này đã được lên lịch đăng rồi, không đổi được nữa.",
+                    "rejected": "ℹ️ Video này đã bị bỏ trước đó rồi."}.get((entry or {}).get("status"))
+            if note:
+                try:
+                    tg.send_message(from_id, note)
+                except Exception as exc:
+                    log(f"note not sent: {type(exc).__name__}")
+            continue
+        who = str((cb.get("from") or {}).get("first_name") or "Người duyệt")[:40]
         if action == "ok":
-            publish(key, entry, cfg, tg, "approved")
+            publish(key, entry, cfg, tg, people, approved_by=who)
         elif action == "no":
             entry["status"] = "rejected"
             save_state(state)
+            title = str((entry.get("kit") or {}).get("youtube_title") or entry.get("title") or "")[:100]
+            dropped = f"❌ {esc(who)} đã bỏ video \"{esc(title)}\"."
             if state.get("replacements_today", 0) >= int(cfg["max_replacements_per_day"]):
-                tg.send_message(chat_id(), "❌ Đã bỏ. Hôm nay đã làm lại đủ số lần nên khung giờ này để trống.")
+                people.tell_all(f"{dropped} Hôm nay đã làm lại đủ số lần nên khung giờ này để trống.")
             else:
                 state["replacements_today"] = state.get("replacements_today", 0) + 1
-                tg.send_message(chat_id(), f"❌ Đã bỏ, mình làm bài khác cho khung {entry['slot']}.")
+                people.tell_all(f"{dropped} Mình làm bài khác cho khung {entry['slot']}.")
                 if not fill_slot(entry["slot"], cfg, state, tg):
-                    tg.send_message(chat_id(), "⚠️ Hết bài dự phòng hôm nay.")
+                    people.tell_all("⚠️ Hết bài dự phòng hôm nay.")
         save_state(state)
     for key, entry in list(queue.items()):
         if entry.get("status") == "pending" and entry.get("day") and entry["day"] < today():
@@ -883,7 +909,7 @@ def cmd_poll(cfg: Dict[str, Any], state: Dict[str, Any], tg: TelegramBotClient) 
             log(f"expired {key} from {entry['day']}")
             continue
         if entry.get("status") == "pending" and now_ts() >= int(entry.get("cutoff") or 0):
-            publish(key, entry, cfg, tg, "timeout")
+            publish(key, entry, cfg, tg, people)
             save_state(state)
     week_ago = now_ts() - 7 * 86400
     state["queue"] = {k: v for k, v in queue.items()
