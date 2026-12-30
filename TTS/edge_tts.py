@@ -50,6 +50,13 @@ class EdgeTTS:
             ) from exc
 
         voice = self.randomvoice() if random_voice else self.default_voice
+        if voice.startswith("vi-"):
+            from utils.vi_reading import respell_for_vietnamese_voice
+
+            spoken = respell_for_vietnamese_voice(text)
+            if spoken != text:
+                print(f"[Đọc chữ] {spoken}")
+            text = spoken
         out_path = Path(filepath)
         out_path.parent.mkdir(parents=True, exist_ok=True)
         tmp_path = out_path.with_suffix(".tmp.mp3")

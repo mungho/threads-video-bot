@@ -100,6 +100,7 @@ Trong mục **⚙️ Cài đặt Video chung** trên Web GUI (nhớ bấm **💾
   - **VieNeu-TTS Offline (0 giới hạn, hỗ trợ Clone Voice)**: Chạy trực tiếp trên máy không cần API Key; tích hợp sẵn giọng clone `Nhỏ Ngọt Ngào` (`clone:nho-ngot-ngao`), `Thanh Khuê` và các giọng đọc sẵn như `Mỹ Duyên`, `Trúc Ly`... Bạn chỉ cần thả file mẫu `.wav`/`.mp3` (`3–10 giây`, kèm file `.txt` lời thoại cùng tên nếu muốn chuẩn hơn) vào thư mục `assets/voice_clones/` là có thể chọn clone ngay trên Web GUI.
   - Hoặc dùng **EdgeTTS** (`vi-VN-HoaiMyNeural` / `vi-VN-NamMinhNeural`) — miễn phí, ổn định, nhanh.
 - **Chuẩn hoá từ viết tắt & AI sửa chính tả trước khi đọc TTS**:
+  - Thêm từ viết tắt mới: `utils/vi_slang.json`. Từ tiếng Anh giọng Hoài My/Nam Minh đọc sai: thêm cách đọc vào `utils/en_reading.json` (vd: `"deadline": "đét lai"`). Chữ trên màn hình không đổi.
   - Tự động dịch teencode/viết tắt phổ biến qua `utils/vi_slang.json` & `utils/vi_text.py` (vd: `ko` → `không`, `đc` → `được`, `mng` → `mọi người`, `nam9`/`nữ9` → `nam chính`/`nữ chính`, `=)))` → bỏ ký tự thừa).
   - Nếu bật **AI sửa chính tả** (`gemini` / `groq` / `openai` / `ollama`) và dán API Key, câu chữ sẽ được chỉnh đúng dấu & chính tả theo ngữ cảnh trước khi đọc voice (ảnh chụp thẻ bài viết vẫn giữ nguyên bản gốc).
 
