@@ -223,6 +223,13 @@ class Ledger:
         for p in posts:
             link = str(p.get("externalLink") or "").split("?")[0]
             key = by_buffer.get(p["id"])
+            if not key and p.get("via") != "network" and p.get("sentAt"):  # no Buffer id kept: match by time
+                sent_ts = datetime.fromisoformat(str(p["sentAt"]).replace("Z", "+00:00")).timestamp()
+                key = next((k for k, r in self.items.items() if r.get("status") == "scheduled" and not r.get("buffer_id")
+                            and 0 <= sent_ts - datetime.strptime(f"{r['day']} {r['slot']}", "%Y-%m-%d %H:%M").timestamp()
+                            < 1200), None)
+                if key:
+                    self.put(key, buffer_id=p["id"])
             if p.get("status") == "error":
                 if key:
                     self.put(key, status="failed")

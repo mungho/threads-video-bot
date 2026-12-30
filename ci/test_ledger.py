@@ -115,6 +115,13 @@ class LedgerTest(unittest.TestCase):
         led.save()
         self.assertIn("Tự đăng \\| nè", self.gh.files()["DA_DANG.md"])
 
+    def test_matches_by_time_without_buffer_id(self):
+        led = self.new()
+        led.sync_queue({"A": entry("scheduled", publish_result=["✅ ok"])})
+        sent = datetime(2099, 12, 30, 11, 32).astimezone().isoformat()
+        led.sync_tiktok([{"id": "b9", "status": "sent", "via": "api", "sentAt": sent, "externalLink": "https://tt/9"}])
+        self.assertEqual((led.items["A"]["status"], led.items["A"]["buffer_id"]), ("posted", "b9"))
+
     def test_wording(self):
         a = "Công ty họp cuối năm thông báo doanh thu vượt chỉ tiêu xong thưởng nhân viên một bữa pizza"
         self.assertGreater(copy_score(a, "Hài ghê 🤣 CÔNG TY HỌP CUỐI NĂM thông báo doanh thu vượt chỉ tiêu xong "
