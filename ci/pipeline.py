@@ -7,7 +7,10 @@ Telegram with "✅ Duyệt" / "❌ Từ chối" buttons and its planned publish 
 Every run after that:
 - ❌ before the review cutoff (slot - review_minutes): drop it, render the next
   best post for the same slot and send it for review.
+- 🔁 : another version of the same post (background, music, voice, length, comments) or another
+  post on the same topic. The current video keeps its place until the new one is ready.
 - ✅ or no answer by the cutoff: schedule it for the slot time on each platform.
+- /chude (owner only): topic for today's batch, or tomorrow's once today's is made.
 
 Publishing goes through Buffer (one API key, posts scheduled at the exact slot
 time, so GitHub run delays do not matter) or the repo's own uploaders.
@@ -37,6 +40,7 @@ os.chdir(ROOT)
 
 import requests  # noqa: E402
 
+import remake  # noqa: E402
 from ledger import BRANCH, TABLE_FILE, Ledger  # noqa: E402
 from reviewers import Reviewers  # noqa: E402
 from threads.discovery import mark_thread_done  # noqa: E402
@@ -170,6 +174,7 @@ def bot_config() -> Dict[str, Any]:
     cfg.setdefault("publisher", "buffer")
     cfg.setdefault("candidates_per_topic", 5)
     cfg.setdefault("max_replacements_per_day", 3)
+    cfg.setdefault("max_remakes_per_day", 6)
     cfg.setdefault("unsafe_words", [])
     # one-off test run overrides (workflow_dispatch inputs)
     if os.environ.get("TEST_SLOT", "").strip():
@@ -376,6 +381,9 @@ def build_caption(title: str, topic: str, cfg: Dict[str, Any]) -> str:
     for words, tag in KEYWORD_HASHTAGS:
         if tag not in tags and any(w in low for w in words):
             tags.append(tag)
+    own = remake.topic_hashtag(topic)
+    if own and own not in tags:
+        tags.insert(0, own)
     tags = tags[:5]
     question = (cfg.get("questions") or {}).get(topic) or DEFAULT_QUESTIONS.get(topic) or "Bạn nghĩ sao? 👇"
     hook = _hook(title)
@@ -404,20 +412,20 @@ def short_first(items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
 
 
 # ---------------------------------------------------------------- render + review
-def keyboard(key: str) -> str:
-    return json.dumps({"inline_keyboard": [[
-        {"text": "✅ Duyệt", "callback_data": f"ok:{key}"[:64]},
-        {"text": "❌ Từ chối, làm bài khác", "callback_data": f"no:{key}"[:64]},
-    ]]})
+def keyboard(key: str, version: int = 1) -> str:
+    return remake.review_keyboard(key, version)
 
 
 def render_and_send(item: Dict[str, Any], slot: str, cfg: Dict[str, Any], state: Dict[str, Any],
-                    tg: TelegramBotClient) -> bool:
+                    tg: TelegramBotClient, style: Optional[Dict[str, Any]] = None, version: int = 1,
+                    note: str = "") -> bool:
+    """Render a post and send it for review. style/version/note are set when it is a remake of the same post."""
     url = item["url"]
     log(f"render {url} for {slot}")
     # End the video on a concrete, easy question so viewers comment (goal: 10+ comments per TikTok).
+    base_cfg = load_json(DEFAULT_AUTO_CONFIG_PATH, {})
     try:
-        auto_cfg = load_json(DEFAULT_AUTO_CONFIG_PATH, {})
+        auto_cfg = remake.apply_style(base_cfg, style)
         tp = str(item.get("_topic") or "")
         auto_cfg["outro_text"] = (cfg.get("questions") or {}).get(tp) or DEFAULT_QUESTIONS.get(tp) or "Bạn nghĩ sao? Comment nhé 👇"
         DEFAULT_AUTO_CONFIG_PATH.write_text(json.dumps(auto_cfg, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -429,6 +437,9 @@ def render_and_send(item: Dict[str, Any], slot: str, cfg: Dict[str, Any], state:
         log(f"render failed: {exc}")
         traceback.print_exc()
         return False
+    finally:
+        if style:  # the next video goes back to the usual settings
+            DEFAULT_AUTO_CONFIG_PATH.write_text(json.dumps(base_cfg, ensure_ascii=False, indent=2), encoding="utf-8")
     secs = video_seconds(Path(mp4))
     max_secs = float(cfg.get("max_video_seconds", 80))
     min_secs = float(cfg.get("min_video_seconds", 40))
@@ -436,6 +447,9 @@ def render_and_send(item: Dict[str, Any], slot: str, cfg: Dict[str, Any], state:
     min_cmts = int(cfg.get("min_comments_in_video", 0))
     if 0 <= used < min_cmts:  # user, 26/12: fewer than 10 comments in a video is not acceptable
         log(f"skip {url}: only {used} comments in video (< {min_cmts})")
+        return False
+    if style and style.get("skip_comments") and 0 <= used < 3:
+        log(f"skip remake of {url}: only {used} other comments")
         return False
     if (secs > max_secs or 0 < secs < min_secs) and not item.get("_allow_long"):
         log(f"skip {url}: video {secs:.0f}s outside {min_secs:.0f}-{max_secs:.0f}s")
@@ -456,17 +470,19 @@ def render_and_send(item: Dict[str, Any], slot: str, cfg: Dict[str, Any], state:
     publish_at = max(slot_ts(slot), now_ts() + lead)
     cutoff = publish_at - int(cfg["review_minutes"]) * 60
     platforms = ", ".join(cfg.get("platforms") or []) or "chưa bật nền tảng nào"
+    counts = f" · {int(item['likes']):,} tim · {int(item.get('replies') or 0):,} cmt" if item.get("likes") else ""
     caption = (
+        (f"🔁 <b>{esc(note)}</b>\n" if note else "") +
         f"🎬 <b>{esc(kit['youtube_title'])[:180]}</b>\n"
-        f"Chủ đề: {esc(str(item.get('_topic')))} · @{esc(str(threads_obj.get('thread_author') or ''))} · "
-        f"{int(item.get('likes') or 0):,} tim · {int(item.get('replies') or 0):,} cmt\n"
+        f"Chủ đề: {esc(remake.topic_label(item.get('_topic')))} · @{esc(str(threads_obj.get('thread_author') or ''))}"
+        f"{counts}\n"
         f"{esc(url)}\n\n"
         f"🕒 Đăng lúc <b>{hm(publish_at)}</b> lên {esc(platforms)}. "
-        f"Muốn bỏ thì bấm ❌ trước {hm(cutoff)}, không bấm gì là bot tự đăng."
+        f"Muốn bỏ (❌) hoặc làm lại (🔁) thì bấm trước {hm(cutoff)}, không bấm gì là bot tự đăng."
     )
     msg = send_video(tg, Path(mp4), caption[:1000])
     tg._post("editMessageReplyMarkup", data={
-        "chat_id": chat_id(), "message_id": msg.get("message_id"), "reply_markup": keyboard(key)})
+        "chat_id": chat_id(), "message_id": msg.get("message_id"), "reply_markup": keyboard(key, version)})
     video = (msg or {}).get("video") or (msg or {}).get("document") or {}
     state.setdefault("queue", {})[key] = {
         "status": "pending",
@@ -474,6 +490,12 @@ def render_and_send(item: Dict[str, Any], slot: str, cfg: Dict[str, Any], state:
         "title": str(threads_obj.get("thread_title") or item.get("text") or ""),
         "text": str(item.get("text") or threads_obj.get("thread_title") or "")[:400],
         "topic": item.get("_topic"),
+        "likes": item.get("likes"),
+        "replies": item.get("replies"),
+        "version": version,
+        "style": style or {},
+        "used": {"bg": threads_obj.get("_bg_clip"), "music": threads_obj.get("_music"),
+                 "comments": threads_obj.get("_used_comment_ids") or []},
         "slot": slot,
         "day": today(),
         "sent_at": now_ts(),
@@ -487,16 +509,21 @@ def render_and_send(item: Dict[str, Any], slot: str, cfg: Dict[str, Any], state:
             "tiktok_caption", "facebook_caption", "facebook_hashtags", "pinned_comment")},
     }
     save_state(state)
-    reviewers(state, tg).share_video(msg.get("message_id"), keyboard(key))
+    reviewers(state, tg).share_video(msg.get("message_id"), keyboard(key, version))
     log(f"sent {key}: publish {hm(publish_at)}, cutoff {hm(cutoff)}")
     return True
 
 
-def fill_slot(slot: str, cfg: Dict[str, Any], state: Dict[str, Any], tg: TelegramBotClient) -> bool:
+def fill_slot(slot: str, cfg: Dict[str, Any], state: Dict[str, Any], tg: TelegramBotClient,
+              topic: Optional[str] = None, note: str = "") -> bool:
+    """Make a video for the slot from the best unused post (of one topic when given)."""
     pool: List[Dict[str, Any]] = state.get("candidates", [])
+
+    def fits(item: Dict[str, Any]) -> bool:
+        return topic is None or item.get("_topic") == topic
     used = {q["url"] for q in state.get("queue", {}).values()} | set(state.get("tried_urls", []))
-    while pool:
-        item = pool.pop(0)
+    while any(fits(i) for i in pool):
+        item = pool.pop(next(n for n, i in enumerate(pool) if fits(i)))
         if item["url"] in used:
             continue
         repeat = LEDGER.find_repeat(str(item.get("post_id") or ""), str(item.get("text") or item.get("title") or ""), cfg)
@@ -506,19 +533,166 @@ def fill_slot(slot: str, cfg: Dict[str, Any], state: Dict[str, Any], tg: Telegra
             continue
         state.setdefault("tried_urls", []).append(item["url"])
         save_state(state)
-        if render_and_send(item, slot, cfg, state, tg):
+        if render_and_send(item, slot, cfg, state, tg, note=note):
             return True
-        if len(state.get("too_long", [])) >= int(cfg.get("max_long_skips", 3)):
+        if sum(fits(x["item"]) for x in state.get("too_long", [])) >= int(cfg.get("max_long_skips", 3)):
             break
     target = 60.0
-    longs = sorted(state.get("too_long", []), key=lambda x: abs(x["secs"] - target))
+    longs = sorted((x for x in state.get("too_long", []) if fits(x["item"])), key=lambda x: abs(x["secs"] - target))
     if longs:
         best = longs[0]
-        state["too_long"] = longs[1:]
+        state["too_long"] = [x for x in state["too_long"] if x is not best]
         log(f"no candidate in range, using closest ({best['secs']:.0f}s)")
         item = dict(best["item"], _allow_long=True)
-        return render_and_send(item, slot, cfg, state, tg)
+        return render_and_send(item, slot, cfg, state, tg, note=note)
     return False
+
+
+# ---------------------------------------------------------------- remakes and topic of the day
+def add_candidates(topic: str, cfg: Dict[str, Any], state: Dict[str, Any]) -> int:
+    """Scan Threads for one topic and put the posts first in line. Returns how many are new."""
+    old = state.get("candidates") or []
+    known = {i["url"] for i in old} | set(state.get("tried_urls") or [])
+    known |= {q.get("url") for q in (state.get("queue") or {}).values()}
+    new = [i for i in research(remake.topic_config(cfg, topic), state.get("topic_boost") or {}) if i["url"] not in known]
+    state["candidates"] = new + old
+    return len(new)
+
+
+def make_other_post(key: str, topic: str, cfg: Dict[str, Any], state: Dict[str, Any], tg: TelegramBotClient,
+                    note: str) -> bool:
+    """Put another post on the topic in the slot of video `key`, which is dropped only once the new one is sent."""
+    entry = state["queue"][key]
+    if not fill_slot(entry["slot"], cfg, state, tg, topic=topic, note=note):
+        return False
+    entry["status"] = "rejected"
+    save_state(state)
+    return True
+
+
+def remake_video(change: str, key: str, who: str, cfg: Dict[str, Any], state: Dict[str, Any], tg: TelegramBotClient,
+                 people: Reviewers) -> None:
+    entry = state["queue"][key]
+    title = esc(str((entry.get("kit") or {}).get("youtube_title") or entry.get("title") or "")[:80])
+    count = state.get("remakes") or {}
+    done = int(count.get("n") or 0) if count.get("day") == today() else 0
+    if done >= int(cfg.get("max_remakes_per_day", 6)):
+        people.tell_all(f"Hôm nay đã làm lại {done} lần, hết lượt. Video \"{title}\" giữ nguyên lịch, không thích thì bấm ❌.")
+        return
+    state["remakes"] = {"day": today(), "n": done + 1}
+    topic = str(entry.get("topic") or "")
+    what = f"tìm bài khác về {remake.topic_label(topic)}" if change == "post" else remake.CHANGES[change]
+    people.tell_all(f"🔁 {esc(who)} yêu cầu làm lại video \"{title}\": {esc(what)}. Khoảng 5 tới 10 phút nữa có bản mới.")
+    save_state(state)
+    try:
+        if change == "post":
+            note = f"Thay cho video khung {entry['slot']}"
+            ok = make_other_post(key, topic, cfg, state, tg, note)
+            if not ok and add_candidates(topic, cfg, state):
+                ok = make_other_post(key, topic, cfg, state, tg, note)
+        else:
+            version = int(entry.get("version") or 1) + 1
+            auto = load_json(DEFAULT_AUTO_CONFIG_PATH, {})
+            item = {"url": entry["url"], "_topic": topic, "text": entry.get("text"), "likes": entry.get("likes"),
+                    "replies": entry.get("replies"), "_allow_long": True}
+            ok = render_and_send(item, entry["slot"], cfg, state, tg, version=version,
+                                 style=remake.next_style(entry, change, float(auto.get("max_duration") or 50)),
+                                 note=f"Bản {version}: {what}")
+    except Exception as exc:
+        log(f"remake failed: {type(exc).__name__}: {str(exc)[:200]}")
+        ok = False
+    if not ok:
+        why = ", có thể vì bài này không đủ bình luận khác" if change in ("cmt", "all") else ""
+        people.tell_all(f"⚠️ Chưa làm lại được{why}. Video \"{title}\" vẫn giữ lịch đăng, không thích thì bấm ❌.")
+
+
+def pending_today(state: Dict[str, Any]) -> List[str]:
+    return [k for k, v in (state.get("queue") or {}).items() if v.get("status") == "pending" and v.get("day") == today()]
+
+
+def chosen_topic(state: Dict[str, Any]) -> str:
+    """The topic the owner asked for in the next batch ('' = the bot chooses)."""
+    asked = state.get("day_topic") or {}
+    return str(asked.get("topic") or "") if str(asked.get("day") or "") >= today() else ""
+
+
+def set_topic(topic: str, state: Dict[str, Any], tg: TelegramBotClient) -> None:
+    label = esc(remake.topic_label(topic))
+    made_today = state.get("daily_done") == today()
+    waiting = pending_today(state)
+    day = datetime.fromtimestamp(now_ts() + (86400 if made_today else 0)).strftime("%Y-%m-%d")
+    state["day_topic"] = {"day": day, "topic": topic}
+    if not made_today:
+        tg.send_message(chat_id(), f"✅ Các video hôm nay sẽ làm về <b>{label}</b>. Từ ngày mai bot tự chọn chủ đề như cũ.")
+        return
+    if not waiting:
+        tg.send_message(chat_id(), f"✅ Hôm nay không còn video nào chờ duyệt, nên bot làm về <b>{label}</b> vào ngày mai.")
+        return
+    state["topic_ask"] = {"id": int((state.get("topic_ask") or {}).get("id") or 0) + 1, "topic": topic}
+    n = state["topic_ask"]["id"]
+    slots = ", ".join(sorted(str(state["queue"][k].get("slot")) for k in waiting))
+    tg.send_message(chat_id(), f"Lô hôm nay đã làm xong, còn {len(waiting)} video chờ duyệt ({slots}). "
+                               f"Bạn muốn làm về <b>{label}</b> khi nào? Không chọn thì bot để ngày mai.",
+                    reply_markup={"inline_keyboard": [
+                        [{"text": f"🔁 Hôm nay, thay {len(waiting)} video đang chờ", "callback_data": f"tp_now:{n}"}],
+                        [{"text": "📅 Để ngày mai", "callback_data": f"tp_next:{n}"}]]})
+
+
+def on_topic_message(text: str, cfg: Dict[str, Any], state: Dict[str, Any], tg: TelegramBotClient) -> None:
+    if not text:
+        now = chosen_topic(state)
+        head = f"Đang chọn: <b>{esc(remake.topic_label(now))}</b>.\n" if now else ""
+        tg.send_message(chat_id(), f"{head}Bạn muốn video về chủ đề gì? Bấm một nút, hoặc nhắn ví dụ: <code>/chude mèo</code>",
+                        reply_markup=remake.topic_menu(now))
+        return
+    topic = remake.clean_topic(text)
+    banned = [w.lower() for w in DEFAULT_UNSAFE + DEFAULT_NEGATIVE + list(cfg.get("unsafe_words") or [])]
+    if not topic:
+        tg.send_message(chat_id(), "Chủ đề cần từ 2 tới 60 ký tự, ví dụ: <code>/chude mèo</code>")
+    elif negative_hits(topic, banned):
+        tg.send_message(chat_id(), "⚠️ Bot không làm chủ đề này vì kênh chỉ đăng nội dung vui, tích cực, không chính trị. "
+                                   "Bạn chọn chủ đề khác nhé.")
+    else:
+        set_topic(topic, state, tg)
+
+
+def on_topic_button(action: str, value: str, cfg: Dict[str, Any], state: Dict[str, Any], tg: TelegramBotClient,
+                    people: Reviewers) -> None:
+    if action == "tp_set" and value in remake.TOPIC_LABELS:
+        return set_topic(value, state, tg)
+    if action == "tp_auto":
+        state.pop("day_topic", None)
+        tg.send_message(chat_id(), "↩️ Đã bỏ chọn, bot tự chọn chủ đề như thường.")
+        return
+    ask = state.get("topic_ask") or {}
+    if action not in ("tp_now", "tp_next") or value != str(ask.get("id")) or not ask.get("topic"):
+        return
+    topic, label = str(ask["topic"]), esc(remake.topic_label(ask["topic"]))
+    state["topic_ask"] = {"id": ask["id"]}  # a second tap does nothing
+    if action == "tp_next":
+        tg.send_message(chat_id(), f"✅ Ngày mai bot làm về <b>{label}</b>, video hôm nay giữ nguyên.")
+        return
+    state.pop("day_topic", None)
+    keys = pending_today(state)
+    if not keys:
+        tg.send_message(chat_id(), "ℹ️ Các video hôm nay đã được duyệt hoặc lên lịch hết rồi, không thay được nữa.")
+        return
+    people.tell_all(f"🔁 Đang làm {len(keys)} video mới về <b>{label}</b> để thay các video đang chờ. "
+                    f"Khoảng {5 * len(keys) + 5} phút nữa xong. Video cũ giữ chỗ tới khi có video mới.")
+    save_state(state)
+    add_candidates(topic, cfg, state)
+    made = 0
+    for key in keys:
+        publish_due(cfg, state, tg, people)  # this can take a while: other videos must not miss their time
+        entry = state["queue"][key]
+        if entry.get("status") != "pending":
+            continue
+        try:
+            made += make_other_post(key, topic, cfg, state, tg, f"Thay cho video khung {entry['slot']}")
+        except Exception as exc:
+            log(f"topic remake failed: {type(exc).__name__}: {str(exc)[:200]}")
+    if made < len(keys):
+        people.tell_all(f"⚠️ Chỉ thay được {made}/{len(keys)} video về <b>{label}</b>. Video chưa thay vẫn giữ lịch đăng cũ.")
 
 
 # ---------------------------------------------------------------- publishing
@@ -761,7 +935,37 @@ def publish(key: str, entry: Dict[str, Any], cfg: Dict[str, Any], tg: TelegramBo
     log(f"published {key}: {results}")
 
 
+def publish_due(cfg: Dict[str, Any], state: Dict[str, Any], tg: TelegramBotClient, people: Reviewers,
+                skip: str = "") -> None:
+    """Schedule every video whose review time is over; videos from past days expire."""
+    for key, entry in list((state.get("queue") or {}).items()):
+        if entry.get("status") != "pending" or key == skip:
+            continue
+        if entry.get("day") and entry["day"] < today():
+            entry["status"] = "expired"
+            log(f"expired {key} from {entry['day']}")
+        elif now_ts() >= int(entry.get("cutoff") or 0):
+            publish(key, entry, cfg, tg, people)
+            save_state(state)
+
+
 # ---------------------------------------------------------------- commands
+OWNER_COMMANDS = [{"command": "chude", "description": "Chọn chủ đề cho video"},
+                  {"command": "nguoiduyet", "description": "Xem và thu quyền người duyệt"}]
+
+
+def show_commands(state: Dict[str, Any], tg: TelegramBotClient) -> None:
+    """Put the commands in the owner's Telegram menu (once, and again when the list changes)."""
+    wanted = json.dumps(OWNER_COMMANDS, ensure_ascii=False)
+    if state.get("commands") == wanted:
+        return
+    try:
+        tg._post("setMyCommands", data={"commands": wanted, "scope": json.dumps({"type": "chat", "chat_id": chat_id()})})
+        state["commands"] = wanted
+    except Exception as exc:
+        log(f"command menu not set: {type(exc).__name__}")
+
+
 def check_tiktok(cfg: Dict[str, Any], state: Dict[str, Any]) -> None:
     """Confirm in the list which videos really went out, and add the ones the user posted by hand."""
     key = os.environ.get("BUFFER_API_KEY", "").strip()
@@ -843,22 +1047,30 @@ def cmd_daily(cfg: Dict[str, Any], state: Dict[str, Any], tg: TelegramBotClient)
         if not row.get("manual"):
             mark_thread_done(DEFAULT_DONE_FILE, pid, str(row.get("url") or ""), "", 0, "", str(row.get("title") or ""))
     learn_from_metrics(cfg, state, tg)
-    state["candidates"] = research(cfg, state.get("topic_boost") or {})
+    asked = chosen_topic(state) if (state.get("day_topic") or {}).get("day") == today() else ""
+    state["candidates"] = research(remake.topic_config(cfg, asked) if asked else cfg, state.get("topic_boost") or {})
     state["tried_urls"] = []
     state["replacements_today"] = 0
     state["repeats_today"] = 0
     state["too_long"] = []
     save_state(state)
-    if not state["candidates"]:
+    empty = [s for s in slots if not fill_slot(s, cfg, state, tg)]
+    if asked and empty:  # not enough good posts on that topic: never leave a slot empty because of it
+        tg.send_message(chat_id(), f"ℹ️ Chủ đề <b>{esc(remake.topic_label(asked))}</b> chỉ đủ bài hay cho {len(slots) - len(empty)}/"
+                                   f"{len(slots)} video. Các khung còn lại bot làm chủ đề thường ngày.")
+        state["candidates"], state["too_long"] = research(cfg, state.get("topic_boost") or {}), []
+        empty = [s for s in empty if not fill_slot(s, cfg, state, tg)]
+    made = len(slots) - len(empty)
+    if not made:
         tg.send_message(chat_id(), "⚠️ Hôm nay không tìm được bài nào phù hợp.")
-    made = sum(1 for s in slots if fill_slot(s, cfg, state, tg))
+    state.pop("day_topic", None)
     state["daily_done"] = today()
     save_state(state)
     skipped = f" Đã bỏ qua {state['repeats_today']} bài trùng nội dung cũ." if state.get("repeats_today") else ""
     listing = f"\n📒 Danh sách video đã đăng: {ledger_url()}" if ledger_url() else ""
     reviewers(state, tg).tell_all(
         f"✅ Đã dựng {made}/{len(slots)} video hôm nay, giờ đăng: {', '.join(slots)}. "
-        f"Bấm ❌ ở video bạn muốn bỏ (trước giờ đăng {cfg['review_minutes']} phút), bot sẽ làm bài khác thay."
+        f"Trước giờ đăng {cfg['review_minutes']} phút, bấm ❌ để bỏ và làm bài khác, hoặc 🔁 để làm lại kiểu khác."
         f"{skipped}{listing}",
     )
 
@@ -870,7 +1082,15 @@ def cmd_poll(cfg: Dict[str, Any], state: Dict[str, Any], tg: TelegramBotClient) 
         state["tg_offset"] = int(upd["update_id"]) + 1
         save_state(state)
         if upd.get("message"):
-            people.on_message(upd["message"])
+            msg = upd["message"]
+            sender = str((msg.get("chat") or {}).get("id") or "")
+            topic = remake.read_topic_message(str(msg.get("text") or ""))
+            if topic is not None and sender == chat_id():
+                on_topic_message(topic, cfg, state, tg)
+            elif topic is not None and people.can_review(sender):
+                people.tell(sender, "Chỉ chủ bot chọn được chủ đề. Bạn vẫn bấm 🔁 dưới video để làm lại được.")
+            else:
+                people.on_message(msg)
             save_state(state)
             continue
         cb = upd.get("callback_query") or {}
@@ -888,21 +1108,33 @@ def cmd_poll(cfg: Dict[str, Any], state: Dict[str, Any], tg: TelegramBotClient) 
             save_state(state)
             for k, v in queue.items() if newcomer else ():  # videos still open for review
                 if v.get("status") == "pending" and v.get("day") == today():
-                    people.share_video(v.get("message_id"), keyboard(k), to=newcomer)
+                    people.share_video(v.get("message_id"), keyboard(k, int(v.get("version") or 1)), to=newcomer)
             continue
+        if action.startswith("tp_"):
+            if from_id == chat_id():
+                on_topic_button(action, key, cfg, state, tg, people)
+                save_state(state)
+            continue
+        key, version = remake.split_button_id(key)
         entry = queue.get(key)
         if not entry or entry.get("status") != "pending":
             note = {"scheduled": "ℹ️ Video này đã được lên lịch đăng rồi, không đổi được nữa.",
-                    "rejected": "ℹ️ Video này đã bị bỏ trước đó rồi."}.get((entry or {}).get("status"))
+                    "rejected": "ℹ️ Video này đã bị bỏ trước đó hoặc đã có video khác thay."}.get((entry or {}).get("status"))
             if note:
-                try:
-                    tg.send_message(from_id, note)
-                except Exception as exc:
-                    log(f"note not sent: {type(exc).__name__}")
+                people.tell(from_id, note)
+            continue
+        if version != int(entry.get("version") or 1):
+            people.tell(from_id, "ℹ️ Đây là bản cũ. Bạn bấm ở bản mới nhất của video này nhé.")
             continue
         who = str((cb.get("from") or {}).get("first_name") or "Người duyệt")[:40]
         if action == "ok":
             publish(key, entry, cfg, tg, people, approved_by=who)
+        elif action == "re":
+            people.tell(from_id, "🔁 Bạn muốn làm lại thế nào? Trong lúc làm, video cũ vẫn giữ lịch. Đổi ý thì cứ bỏ qua tin này.",
+                        remake.remake_menu(key, entry))
+        elif action.startswith("mk_") and action[3:] in ("post", *remake.CHANGES):
+            publish_due(cfg, state, tg, people, skip=key)  # rendering takes minutes: others must not miss their time
+            remake_video(action[3:], key, who, cfg, state, tg, people)
         elif action == "no":
             entry["status"] = "rejected"
             save_state(state)
@@ -916,14 +1148,7 @@ def cmd_poll(cfg: Dict[str, Any], state: Dict[str, Any], tg: TelegramBotClient) 
                 if not fill_slot(entry["slot"], cfg, state, tg):
                     people.tell_all("⚠️ Hết bài dự phòng hôm nay.")
         save_state(state)
-    for key, entry in list(queue.items()):
-        if entry.get("status") == "pending" and entry.get("day") and entry["day"] < today():
-            entry["status"] = "expired"
-            log(f"expired {key} from {entry['day']}")
-            continue
-        if entry.get("status") == "pending" and now_ts() >= int(entry.get("cutoff") or 0):
-            publish(key, entry, cfg, tg, people)
-            save_state(state)
+    publish_due(cfg, state, tg, people)
     week_ago = now_ts() - 7 * 86400
     state["queue"] = {k: v for k, v in queue.items()
                       if v.get("status") == "pending" or int(v.get("sent_at") or 0) > week_ago}
@@ -972,6 +1197,7 @@ def main() -> None:
         return cmd_filter_report()
     cfg, state, tg = bot_config(), load_json(STATE_FILE, {}), client()
     LEDGER.load(state.get("ledger"))
+    show_commands(state, tg)
     for step in (cmd_poll, cmd_daily, cmd_poll):  # poll first so a reject never misses its cutoff
         try:
             step(cfg, state, tg)

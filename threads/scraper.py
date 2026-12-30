@@ -983,8 +983,10 @@ def extract_threads_post(
     vietnamese_only_comments: bool = False,
     card_theme: str = "dark",
     output_dir: Optional[Path] = None,
+    skip_comment_ids: Optional[List[str]] = None,
 ) -> Dict[str, Any]:
     """Fetch a Threads post and its top comments, plus capture card screenshots."""
+    skip_ids = {str(i) for i in skip_comment_ids or []}
     author_handle, shortcode = parse_threads_url(url)
     blocked = [w.strip().lower() for w in (blocked_words or []) if w.strip()]
     theme = "light" if (card_theme or "dark").strip().lower() == "light" else "dark"
@@ -1039,7 +1041,7 @@ def extract_threads_post(
                         card["_orig_idx"] = len(collected_by_id)
                         collected_by_id[pid] = card
 
-            if len(collected_by_id) >= max_comments * 3:
+            if len(collected_by_id) >= max_comments * 3 + len(skip_ids):
                 break
             if scroll_idx < scroll_rounds - 1:
                 page.mouse.wheel(0, 1400)
@@ -1098,7 +1100,7 @@ def extract_threads_post(
         valid_replies: List[Dict[str, Any]] = []
         for reply in community_candidates:
             body = reply.get("text", "").strip()
-            if not body:
+            if not body or str(reply.get("post_id") or "") in skip_ids:
                 continue
             if len(body) < min_comment_length or len(body) > max_comment_length:
                 continue
