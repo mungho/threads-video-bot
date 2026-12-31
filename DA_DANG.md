@@ -1,6 +1,6 @@
 # Sổ video kênh Đời thường có nhau
 
-Đã đăng 9 video. Bot tự cập nhật danh sách này và không làm lại bài đã có ở đây.
+Đã đăng 10 video. Bot tự cập nhật danh sách này và không làm lại bài đã có ở đây.
 
 | Ngày | Giờ | Nội dung | Tình trạng | Xem |
 |---|---|---|---|---|
@@ -8,7 +8,7 @@
 | 31/12/2026 | 17:30 | Khi tôi 23 tuổi nhưng kinh nghiệm sống chỉ bằng một đứa trẻ 14 tuổi | ❌ Bạn đã bỏ | [Bài gốc](https://www.threads.com/@xiuxiu.meo/post/Dgy5JDDkqOb) |
 | 31/12/2026 | 17:30 | Dạo này mình có một thói quen mới trước khi đi ngủ rất tâm đắc muốn lan toả tới cả nhà. Kh… | ⏳ Chờ đăng | [Bài gốc](https://www.threads.com/@hoangrob36/post/DhA_Au7mJ7b) |
 | 31/12/2026 | 11:30 | Topic: Những sở thích tuy tốn kém nhưng bạn thấy xứng đáng vì giúp chữa lành bạn. | ❌ Bạn đã bỏ | [Bài gốc](https://www.threads.com/@sashacahasa/post/Dgynv_fCMHc) |
-| 31/12/2026 | 11:30 | Tự nhận thức được ý niệm xấu xí của mình quả thiệt là peak quá điiii =))). Hôm nay trong l… | 🗓️ Đã lên lịch | [Bài gốc](https://www.threads.com/@goc_nho_cua_shiba/post/DhGGfrBmCzm) |
+| 31/12/2026 | 11:30 | Tự nhận thức được ý niệm xấu xí của mình quả thiệt là peak quá điiii =))). Hôm nay trong l… | ✅ Đã đăng | [TikTok](https://tiktok.com/@doithuongconhau/video/7725320757315669254) · [Bài gốc](https://www.threads.com/@goc_nho_cua_shiba/post/DhGGfrBmCzm) |
 | 30/12/2026 | 20:30 | Cảm ơn anh IT trên threads đã dạy tôi cách dùng con Antigravity. #shorts #genz #sinhvien | ✅ Đã đăng | [TikTok](https://www.tiktok.com/@doithuongconhau/video/7725089014310604040) · [Bài gốc](https://www.threads.com/@_beedao_/post/DgmmDrLk85X) |
 | 30/12/2026 | 17:30 | Hồi nhỏ thấy macbook là ngầu. #shorts #dilam #congso | ❌ Bạn đã bỏ | [Bài gốc](https://www.threads.com/@quynhthuyhoangg___/post/DhZ2RL-GV_V) |
 | 30/12/2026 | 17:30 | Có ai ngoài 30 tuổi và chợt nhận ra “sự nghiệp” chỉ là 1 màn đánh lừa. Điều mình thực sự m… | ✅ Đã đăng | [TikTok](https://www.tiktok.com/@doithuongconhau/video/7725042505967799558) · [Bài gốc](https://www.threads.com/@tieu.thu24/post/DhAujDHn9VZ) |
