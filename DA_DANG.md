@@ -4,7 +4,7 @@
 
 | Ngày | Giờ | Nội dung | Tình trạng | Xem |
 |---|---|---|---|---|
-| 31/12/2026 | 20:30 | 2k5 cố gắng cân bằng giữa công việc, khoá luận, sức khoẻ, tài chính và các mối quan hệ | ⏳ Chờ đăng | [Bài gốc](https://www.threads.com/@dldbao/post/DgaXr6TE78Y) |
+| 31/12/2026 | 20:30 | 2k5 cố gắng cân bằng giữa công việc, khoá luận, sức khoẻ, tài chính và các mối quan hệ | 🗓️ Đã lên lịch | [Bài gốc](https://www.threads.com/@dldbao/post/DgaXr6TE78Y) |
 | 31/12/2026 | 17:30 | Khi tôi 23 tuổi nhưng kinh nghiệm sống chỉ bằng một đứa trẻ 14 tuổi | ❌ Bạn đã bỏ | [Bài gốc](https://www.threads.com/@xiuxiu.meo/post/Dgy5JDDkqOb) |
 | 31/12/2026 | 17:30 | Dạo này mình có một thói quen mới trước khi đi ngủ rất tâm đắc muốn lan toả tới cả nhà. Kh… | ⏳ Chờ đăng | [Bài gốc](https://www.threads.com/@hoangrob36/post/DhA_Au7mJ7b) |
 | 31/12/2026 | 11:30 | Topic: Những sở thích tuy tốn kém nhưng bạn thấy xứng đáng vì giúp chữa lành bạn. | ❌ Bạn đã bỏ | [Bài gốc](https://www.threads.com/@sashacahasa/post/Dgynv_fCMHc) |
