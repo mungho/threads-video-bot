@@ -1,18 +1,19 @@
 # Sổ video kênh Đời thường có nhau
 
-Đã đăng 8 video. Bot tự cập nhật danh sách này và không làm lại bài đã có ở đây.
+Đã đăng 9 video. Bot tự cập nhật danh sách này và không làm lại bài đã có ở đây.
 
 | Ngày | Giờ | Nội dung | Tình trạng | Xem |
 |---|---|---|---|---|
-| 30/12/2026 | 20:30 | Cảm ơn anh IT trên threads đã dạy tôi cách dùng con Antigravity. #shorts #genz #sinhvien | ✅ Đã đăng | [TikTok](https://tiktok.com/@doithuongconhau/video/7725089014310604040) · [Bài gốc](https://www.threads.com/@_beedao_/post/DgmmDrLk85X) |
+| 30/12/2026 | 20:30 | Cảm ơn anh IT trên threads đã dạy tôi cách dùng con Antigravity. #shorts #genz #sinhvien | ✅ Đã đăng | [TikTok](https://www.tiktok.com/@doithuongconhau/video/7725089014310604040) · [Bài gốc](https://www.threads.com/@_beedao_/post/DgmmDrLk85X) |
 | 30/12/2026 | 17:30 | Hồi nhỏ thấy macbook là ngầu. #shorts #dilam #congso | ❌ Bạn đã bỏ | [Bài gốc](https://www.threads.com/@quynhthuyhoangg___/post/DhZ2RL-GV_V) |
-| 30/12/2026 | 17:30 | Có ai ngoài 30 tuổi và chợt nhận ra “sự nghiệp” chỉ là 1 màn đánh lừa. Điều mình thực sự m… | ✅ Đã đăng | [TikTok](https://tiktok.com/@doithuongconhau/video/7725042505967799558) · [Bài gốc](https://www.threads.com/@tieu.thu24/post/DhAujDHn9VZ) |
-| 30/12/2026 | 11:30 | Tao thích cảm giác thích ai đó, nhưng t lại ghét cảm giác khi bước… #shorts #tinhyeu #firs… | ✅ Đã đăng | [TikTok](https://tiktok.com/@doithuongconhau/video/7724949727481040180) · [Bài gốc](https://www.threads.com/@jian0.hg/post/Dhdcflwk3IZ) |
+| 30/12/2026 | 17:30 | Có ai ngoài 30 tuổi và chợt nhận ra “sự nghiệp” chỉ là 1 màn đánh lừa. Điều mình thực sự m… | ✅ Đã đăng | [TikTok](https://www.tiktok.com/@doithuongconhau/video/7725042505967799558) · [Bài gốc](https://www.threads.com/@tieu.thu24/post/DhAujDHn9VZ) |
+| 30/12/2026 | 11:30 | Tao thích cảm giác thích ai đó, nhưng t lại ghét cảm giác khi bước… #shorts #tinhyeu #firs… | ✅ Đã đăng | [TikTok](https://www.tiktok.com/@doithuongconhau/video/7724949727481040180) · [Bài gốc](https://www.threads.com/@jian0.hg/post/Dhdcflwk3IZ) |
+| 29/12/2026 | 21:16 | Tao thích cảm giác thích ai đó, nhưng t lại ghét cảm giác khi bước vào 1 mối quan hệ với n… | ✅ Đã đăng (bạn tự đăng) | [TikTok](https://www.tiktok.com/@doithuongconhau/video/7724729524616809736) |
 | 28/12/2026 | 10:45 | Mình có người yêu rồi, giờ first date phải làm gì để ghi điểm trọn gì mắt con gái… | ✅ Đã đăng (bạn tự đăng) | [TikTok](https://www.tiktok.com/@doithuongconhau/video/7724195826758716680) |
 | 27/12/2026 | 20:30 | Chúng mày ơi, tao cần học cách fẹt chồng tao để chồng tao điên lên vì tao. | ⌛ Chưa đăng, quá hạn | [Bài gốc](https://www.threads.com/@yumi_wyn/post/Dgab67kmBdf) |
 | 27/12/2026 | 17:30 | Sau 2 tháng thử việc , em đã quen với môi trường công ty chưa … | ⚠️ Đăng lỗi | [Bài gốc](https://www.threads.com/@d_anhhday/post/DguS9lFEkqo) |
 | 27/12/2026 | 11:30 | HÓA RA THẬT SỰ CÓ NGƯỜI TÂM SỰ VỚI CHAT GPT😭😭 | ⚠️ Đăng lỗi | [Bài gốc](https://www.threads.com/@_mnhtns.iua/post/Dguv_3AGQSm) |
-| 26/12/2026 | 15:31 | Trước giờ cứ nghĩ mấy cô gái ngốc bạch ngọt chỉ có trên phim hoặc audio. | ✅ Đã đăng | [TikTok](https://tiktok.com/@doithuongconhau/video/7723527663477853460) · [Bài gốc](https://www.threads.com/@cogangmoingay.9z/post/Dg6XHvtiOK8) |
+| 26/12/2026 | 15:31 | Trước giờ cứ nghĩ mấy cô gái ngốc bạch ngọt chỉ có trên phim hoặc audio. | ✅ Đã đăng | [TikTok](https://www.tiktok.com/@doithuongconhau/video/7723527663477853460) · [Bài gốc](https://www.threads.com/@cogangmoingay.9z/post/Dg6XHvtiOK8) |
 | 26/12/2026 | 15:00 | 🤗 Chiều đi làm về, tình cờ bắt gặp một khoảng khắc giản dị, dễ thương | ❌ Bạn đã bỏ | [Bài gốc](https://www.threads.com/@holong310392/post/DhDQblomAOn) |
 | 23/12/2026 | 11:34 | Gặp những vẫn đề này các bác nên chọn cách giải quyết như nào🥰 | ✅ Đã đăng (bạn tự đăng) | [TikTok](https://www.tiktok.com/@doithuongconhau/video/7722353221380967687) |
 | 23/12/2026 | 07:05 | Gặp các mối quan hệ này thì bạn sẽ làm gì🥰 | ✅ Đã đăng (bạn tự đăng) | [TikTok](https://www.tiktok.com/@doithuongconhau/video/7722283776482594056) |
