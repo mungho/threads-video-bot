@@ -4,6 +4,7 @@
 
 | Ngày | Giờ | Nội dung | Tình trạng | Xem |
 |---|---|---|---|---|
+| 31/12/2026 | 17:30 | Khi tôi 23 tuổi nhưng kinh nghiệm sống chỉ bằng một đứa trẻ 14 tuổi | ⏳ Chờ đăng | [Bài gốc](https://www.threads.com/@xiuxiu.meo/post/Dgy5JDDkqOb) |
 | 31/12/2026 | 11:30 | Topic: Những sở thích tuy tốn kém nhưng bạn thấy xứng đáng vì giúp chữa lành bạn. | ⏳ Chờ đăng | [Bài gốc](https://www.threads.com/@sashacahasa/post/Dgynv_fCMHc) |
 | 30/12/2026 | 20:30 | Cảm ơn anh IT trên threads đã dạy tôi cách dùng con Antigravity. #shorts #genz #sinhvien | ✅ Đã đăng | [TikTok](https://www.tiktok.com/@doithuongconhau/video/7725089014310604040) · [Bài gốc](https://www.threads.com/@_beedao_/post/DgmmDrLk85X) |
 | 30/12/2026 | 17:30 | Hồi nhỏ thấy macbook là ngầu. #shorts #dilam #congso | ❌ Bạn đã bỏ | [Bài gốc](https://www.threads.com/@quynhthuyhoangg___/post/DhZ2RL-GV_V) |
